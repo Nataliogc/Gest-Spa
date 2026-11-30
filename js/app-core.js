@@ -378,10 +378,11 @@ window.fetchDailyRevenue = async function (dateStr) {
  * @returns {Object} { parentId, childIds }
  */
 window.generateResCode = function () {
-    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-    let res = '';
-    for (let i = 0; i < 4; i++) res += chars.charAt(Math.floor(Math.random() * chars.length));
-    return `RS-${res}`;
+    // Solo números (6 cifras, sin 0 inicial): Redsys exige que el pedido empiece por
+    // 4 dígitos y el pedido PayGold se forma como <reserva>SPA<nº envío> (ej. 482193SPA01).
+    const buf = new Uint32Array(1);
+    (window.crypto || crypto).getRandomValues(buf);
+    return `RS-${100000 + (buf[0] % 900000)}`;
 };
 
 function getCollectionForSpaceCore(space) {

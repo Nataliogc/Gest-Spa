@@ -892,6 +892,7 @@
                 amount: amount,
                 groupId: loc || resId,
                 referenceId: resId,
+                orderRef: loc, // nº de reserva visible (RS-482193): va delante en el pedido Redsys
                 orderId: redsysOrderId,
                 concept: `Rva Spa ${spaOrderDisplay} - ${clientName}`.slice(0, 50),
                 customerMobile: sendSms ? mobile : "",

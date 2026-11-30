@@ -1,0 +1,24 @@
+rules_version = '2';
+// Reglas propuestas para gest-spa (aplicar SOLO cuando los usuarios ya puedan entrar con login).
+// - Solo el personal dado de alta en spa_users (active:true) lee y escribe datos.
+// - spa_users solo se gestiona desde la consola de Firebase (nadie puede darse permisos a sí mismo).
+// - Las Cloud Functions y createPayGold usan credenciales de servidor y no les afectan.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isStaff() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/spa_users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/spa_users/$(request.auth.uid)).data.active == true;
+    }
+
+    match /spa_users/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    match /{collection}/{document=**} {
+      allow read, write: if collection != 'spa_users' && isStaff();
+    }
+  }
+}

@@ -185,6 +185,7 @@
                 referenceId: refId,
                 orderId: redsysOrder,
                 orderSuffix: params.orderSuffix || "",
+                orderRef: params.orderRef || "",
                 concept: cleanConcept,
                 customerEmail: params.customerEmail || "",
                 customerMobile: params.customerMobile || "",
@@ -193,18 +194,27 @@
                 depositLabel: cleanDepositLabel
             };
 
+            if (typeof window.ensureSpaPayGoldSession !== "function") {
+                throw new Error("No se pudo cargar el acceso de pagos. Recarga la página.");
+            }
+            const idToken = await window.ensureSpaPayGoldSession();
             const response = await fetch(CLOUD_FUNCTION_URL, {
                 method: "POST",
                 headers: {
-                    "Content-Type": "application/json"
+                    "Content-Type": "application/json",
+                    "Authorization": "Bearer " + idToken
                 },
                 body: JSON.stringify(bodyPayload)
             });
 
-            const data = await response.json();
+            let data = {};
+            try { data = await response.json(); } catch (_) { data = {}; }
 
             if (!response.ok || !data.success) {
-                throw new Error(data.error || `Error Redsys ${data.errorCode || 'desconocido'}`);
+                if (response.status === 401) throw new Error("Sesión no válida. Cierra sesión y vuelve a entrar.");
+                if (response.status === 403) throw new Error("Tu usuario está pendiente de autorización para enviar enlaces de pago. Pide a dirección que te autorice.");
+                if (response.status === 409 && !data.error) throw new Error("El importe no coincide con lo pendiente de la reserva.");
+                throw new Error(data.error || `Error Redsys ${data.errorCode || response.status || 'desconocido'}`);
             }
 
             return {
