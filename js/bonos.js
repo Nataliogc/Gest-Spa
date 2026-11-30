@@ -10184,7 +10184,8 @@ async function generatePayGoldLinkForForm({ prefix, forcedCode = null, forcedAmo
             amount,
             paymentUrl: result.paymentUrl,
             orderId: result.orderId || redsysOrderId,
-            orderDisplay
+            // Nº de pedido real de Redsys (ej. 6730SPA01), el mismo que aparece en el panel del banco
+            orderDisplay: result.orderId || orderDisplay
         };
         if (isMon) window._lastMnPayGold = payload;
         else window._lastLvPayGold = payload;

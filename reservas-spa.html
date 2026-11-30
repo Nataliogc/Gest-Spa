@@ -499,7 +499,7 @@
         <!-- LEFT: Cumbria Logo -->
         <div style="display: flex; align-items: center; gap: 15px;">
             <img src="logo-spa.jpg" alt="Cumbria Bienestar" style="height: 65px; width: auto; object-fit: contain;">
-            <span class="global-version-badge" title="Gest-Spa / Zenith Manager v2.3.107 (30/11/2026)">v2.3.107</span>
+            <span class="global-version-badge" title="Gest-Spa / Zenith Manager v2.3.111 (30/11/2026)">v2.3.111</span>
         </div>
 
         <ul class="nav-links" style="flex:1;">
@@ -2168,10 +2168,11 @@
         }
 
         function generateUID() {
-            const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-            let res = '';
-            for (let i = 0; i < 4; i++) res += chars.charAt(Math.floor(Math.random() * chars.length));
-            return `RS-${res}`;
+            // Código de reserva solo con números (RS-482193): va delante en el pedido Redsys (482193SPA01)
+            if (typeof window.generateResCode === 'function') return window.generateResCode();
+            const buf = new Uint32Array(1);
+            window.crypto.getRandomValues(buf);
+            return `RS-${100000 + (buf[0] % 900000)}`;
         }
 
         async function fetchBasePrice() {

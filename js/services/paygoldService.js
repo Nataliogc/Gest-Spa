@@ -13,6 +13,16 @@
 
     const CLOUD_FUNCTION_URL = "https://createpaygold-nls6pa6unq-uc.a.run.app";
 
+
+    // Aviso si la reserva ya tiene enlaces de pago sin cobrar (permite continuar)
+    function confirmPendingLinks(data) {
+        const fmtEur = n => Number(n || 0).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' });
+        const fmtDate = v => v ? new Date(v).toLocaleDateString('es-ES') : 'sin fecha';
+        const lines = (data.pending || []).map(p => '  • Pedido ' + p.orderId + ' — ' + fmtEur(p.amount) + ' — caduca el ' + fmtDate(p.expiresAt));
+        return window.confirm('⚠️ ' + (data.error || 'Esta reserva ya tiene enlaces de pago pendientes.') + '\n\n' + lines.join('\n') +
+            '\n\nSi generas otro, el cliente tendrá varios enlaces válidos a la vez: indícale cuál debe pagar.' +
+            '\n(Normal si han cambiado los servicios o es otro de los pagos previstos.)\n\n¿Generar el nuevo enlace igualmente?');
+    }
     const PayGoldService = {
         /**
          * Detecta la clave del hotel ('cumbria' o 'guadiana')
@@ -198,17 +208,25 @@
                 throw new Error("No se pudo cargar el acceso de pagos. Recarga la página.");
             }
             const idToken = await window.ensureSpaPayGoldSession();
-            const response = await fetch(CLOUD_FUNCTION_URL, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "Authorization": "Bearer " + idToken
-                },
-                body: JSON.stringify(bodyPayload)
-            });
-
-            let data = {};
-            try { data = await response.json(); } catch (_) { data = {}; }
+            let response, data = {}, acknowledged = false;
+            for (;;) {
+                response = await fetch(CLOUD_FUNCTION_URL, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Authorization": "Bearer " + idToken
+                    },
+                    body: JSON.stringify(Object.assign({}, bodyPayload, { acknowledgePending: acknowledged }))
+                });
+                data = {};
+                try { data = await response.json(); } catch (_) { data = {}; }
+                if (response.status === 409 && data.errorCode === 'PENDING_LINKS' && !acknowledged) {
+                    if (!confirmPendingLinks(data)) throw new Error('Generación cancelada: la reserva ya tenía un enlace de pago pendiente.');
+                    acknowledged = true;
+                    continue;
+                }
+                break;
+            }
 
             if (!response.ok || !data.success) {
                 if (response.status === 401) throw new Error("Sesión no válida. Cierra sesión y vuelve a entrar.");

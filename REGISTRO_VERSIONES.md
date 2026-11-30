@@ -8,7 +8,7 @@ Este documento mantiene el **control de versión única y global** para todo el 
 
 | Parámetro | Valor Actual |
 | :--- | :--- |
-| **Versión Global del Sistema** | **`v2.3.107`** |
+| **Versión Global del Sistema** | **`v2.3.111`** |
 | **Fecha de Última Actualización** | **30/11/2026** |
 | **Estado General** | Operativo en Producción |
 
@@ -47,6 +47,26 @@ Cualquier cambio en los siguientes módulos impacta en la versión global:
 ---
 
 ## 📝 Historial Unificado de Versiones
+
+### [v2.3.111] - 30/11/2026
+- **Tipo:** PATCH
+- **Archivos:** `agenda-salas.html`, `agenda-spa.html`, `agenda-terapeutas.html`, `bonos.html`, `catalogo.html`, `configuracion.html`, `disponibilidad-terapeutas.html`, `firebase-config.js`, `index.html`, `js/bonos.js`, `js/services/paygoldService.js`, `js/spa-paygold.js`, `manual-usuario.html`, `package.json`, `pedidos-wc.html`, `personal.html`, `reservas-salas.html`, `reservas-spa.html`, `reservas.html`, `version.json`, `vision-general.html`
+- **Descripción:** Texto de la ficha: el pago se registra automáticamente al recibirlo (sin consultas periódicas)
+
+### [v2.3.110] - 30/11/2026
+- **Tipo:** PATCH
+- **Archivos:** `agenda-salas.html`, `agenda-spa.html`, `agenda-terapeutas.html`, `bonos.html`, `catalogo.html`, `configuracion.html`, `disponibilidad-terapeutas.html`, `firebase-config.js`, `index.html`, `js/bonos.js`, `js/services/paygoldService.js`, `js/spa-paygold.js`, `manual-usuario.html`, `package.json`, `pedidos-wc.html`, `personal.html`, `reservas-salas.html`, `reservas-spa.html`, `reservas.html`, `version.json`, `vision-general.html`
+- **Descripción:** PayGold: aviso si la reserva ya tiene un enlace pendiente (se puede generar otro tras confirmar)
+
+### [v2.3.109] - 30/11/2026
+- **Tipo:** PATCH
+- **Archivos:** `agenda-salas.html`, `agenda-spa.html`, `agenda-terapeutas.html`, `bonos.html`, `catalogo.html`, `configuracion.html`, `disponibilidad-terapeutas.html`, `firebase-config.js`, `index.html`, `js/bonos.js`, `js/spa-paygold.js`, `manual-usuario.html`, `package.json`, `pedidos-wc.html`, `personal.html`, `reservas-salas.html`, `reservas-spa.html`, `reservas.html`, `version.json`, `vision-general.html`
+- **Descripción:** Bonos locales: el enlace de pago usa el número del bono (LOC-2026-6730 → 6730SPA01) y guarda el pedido real de Redsys
+
+### [v2.3.108] - 30/11/2026
+- **Tipo:** PATCH
+- **Archivos:** `js/spa-paygold.js`, `reservas-salas.html`, `reservas-spa.html`, `reservas.html`
+- **Descripción:** Códigos de reserva solo con números también en reservas, spa y salas; la ficha muestra el nº de pedido real de Redsys
 
 ### [v2.3.107] - 30/11/2026
 - **Tipo:** PATCH

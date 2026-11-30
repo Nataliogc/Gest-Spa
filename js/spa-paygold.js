@@ -444,7 +444,7 @@
                             <div style="font-size:0.65rem; font-weight:800; color:#64748b; text-transform:uppercase; letter-spacing:0.5px;">Reserva</div>
                             <div id="pg-modal-res-title" style="font-size:1rem; font-weight:800; color:#0f172a; margin-top:2px;">RS-XXXX · Cliente</div>
                             <div style="display:flex; align-items:center; gap:6px; margin-top:5px;">
-                                <span style="font-size:0.7rem; font-weight:700; color:#64748b;">Nº PEDIDO (LOCALIZADOR):</span>
+                                <span style="font-size:0.7rem; font-weight:700; color:#64748b;">Nº PEDIDO REDSYS:</span>
                                 <span id="pg-modal-order-tag" style="background:#fef3c7; color:#92400e; font-family:monospace; font-weight:800; padding:2px 8px; border-radius:6px; font-size:0.76rem; border:1px solid #fde68a;">SPA-XXXX</span>
                             </div>
                         </div>
@@ -643,7 +643,7 @@
                             <i class="fas fa-sync-alt"></i> Comprobar Pago Online
                         </button>
                         <span id="paygold-sync-status-indicator" style="font-size:0.72rem; color:#047857; font-weight:600;">
-                            <i class="fas fa-magic" style="color:#10b981;"></i> Auto-registro activo cada 15s
+                            <i class="fas fa-magic" style="color:#10b981;"></i> Registro automático al recibir el pago
                         </span>
                     </div>
                     <button type="button" class="btn btn-xs" style="background:#047857; color:#fff; border:none; padding:4px 10px; border-radius:6px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:4px;" onclick="marcarPayGoldComoPagado()">
@@ -750,7 +750,8 @@
         if (titleEl) titleEl.textContent = `${loc} · ${clientName}`;
 
         const orderTagEl = document.getElementById("pg-modal-order-tag");
-        if (orderTagEl) orderTagEl.textContent = spaOrderNumber;
+        // El nº de pedido real lo asigna el servidor al generar (ej. 482193SPA01)
+        if (orderTagEl) orderTagEl.textContent = res?.paygold_redsys_order ? `Último: ${res.paygold_redsys_order}` : 'Se asigna al generar';
 
         const totalDisp = document.getElementById("pg-modal-total-display");
         if (totalDisp) totalDisp.textContent = `${(pending > 0 ? pending : total).toFixed(2)} €`;
@@ -903,14 +904,16 @@
             });
 
             currentPayGoldUrl = result.paymentUrl;
-            currentPayGoldOrderId = spaOrderDisplay;
+            // Nº de pedido real de Redsys (el que aparece en el panel del banco), p. ej. 482193SPA01
+            const realOrder = result.orderId || spaOrderDisplay;
+            currentPayGoldOrderId = realOrder;
 
             // Actualizar doc en Firestore si está disponible
             let targetColl = resolveReservationCollection(res, resId);
             if (typeof db !== 'undefined' && db && resId) {
                 const payGoldUpdate = {
                     payment_link: result.paymentUrl,
-                    paygold_order: spaOrderDisplay,
+                    paygold_order: realOrder,
                     paygold_redsys_order: result.orderId || redsysOrderId,
                     paygold_amount: amount,
                     paygold_status: "PENDIENTE",
@@ -946,7 +949,7 @@
                         if (localRes) {
                             localRes.collection = localRes.collection || targetColl;
                             localRes.payment_link = result.paymentUrl;
-                            localRes.paygold_order = spaOrderDisplay;
+                            localRes.paygold_order = realOrder;
                             localRes.paygold_redsys_order = result.orderId || redsysOrderId;
                             localRes.paygold_amount = amount;
                             localRes.paygold_status = "PENDIENTE";
@@ -969,7 +972,7 @@
                 amount,
                 paymentUrl: result.paymentUrl,
                 pax,
-                orderNumber: spaOrderDisplay
+                orderNumber: realOrder
             });
 
             const prevBox = document.getElementById("pg-modal-msg-preview");
