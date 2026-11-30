@@ -1,6 +1,6 @@
 // Firebase Configuration for Cumbria Bienestar Spa Manager - PRODUCCIÓN
 const firebaseConfig = {
-    apiKey: "AIzaSyBhEbjopBY41V5rExPbsgkZMQueRIQIk",
+    apiKey: "AIzaSyBhEbj0pBYY41V5rExPbsggkZMQueRIQIk",
     authDomain: "gest-spa.firebaseapp.com",
     projectId: "gest-spa",
     storageBucket: "gest-spa.appspot.com",
@@ -19,7 +19,7 @@ window.db.settings({ experimentalAutoDetectLongPolling: true, merge: true });
 console.log("Firebase Initialized - Mode: Dynamic Sync (Long Polling)");
 
 // --- CONTROL DE VERSIÓN GLOBAL ÚNICA ---
-window.GEST_SPA_VERSION = 'v2.3.104';
+window.GEST_SPA_VERSION = 'v2.3.107';
 window.GEST_SPA_UPDATE_DATE = '30/11/2026';
 
 function initGlobalVersionBadge() {
@@ -78,11 +78,22 @@ if (document.readyState === 'loading') {
         renderChip(user);
     });
 
+    // Reenvía el correo de confirmación (como máximo una vez cada 2 minutos)
+    let lastVerifySent = 0;
+    window.resendPayGoldEmailVerification = async function () {
+        if (!auth.currentUser || auth.currentUser.emailVerified || Date.now() - lastVerifySent < 120000) return false;
+        lastVerifySent = Date.now();
+        try { await auth.currentUser.sendEmailVerification(); return true; } catch (_) { return false; }
+    };
     window.getSpaIdToken = async () => (auth.currentUser ? auth.currentUser.getIdToken() : null);
     window.spaLogout = () => auth.signOut();
 
-    window.ensureSpaPayGoldSession = function () {
-        if (auth.currentUser) return auth.currentUser.getIdToken();
+    window.ensureSpaPayGoldSession = async function () {
+        if (auth.currentUser) {
+            // Refresca por si acaba de confirmar su email (el servidor lo comprueba)
+            if (!auth.currentUser.emailVerified) { try { await auth.currentUser.reload(); } catch (_) {} }
+            return auth.currentUser.getIdToken(!auth.currentUser.emailVerified);
+        }
         if (pending) return pending;
         pending = new Promise((resolve, reject) => openModal(resolve, reject))
             .finally(() => { pending = null; });
@@ -184,6 +195,7 @@ if (document.readyState === 'loading') {
                     if (name.length < 3) throw { code: 'local/name' };
                     const cred = await auth.createUserWithEmailAndPassword(email, pass);
                     await cred.user.updateProfile({ displayName: name });
+                    try { await cred.user.sendEmailVerification(); } catch (_) { /* se reintenta al generar */ }
                     await cred.user.getIdToken(true);
                 } else {
                     await auth.signInWithEmailAndPassword(email, pass);
@@ -198,9 +210,14 @@ if (document.readyState === 'loading') {
                     'auth/weak-password': 'La contraseña debe tener al menos 8 caracteres.',
                     'auth/invalid-email': 'El email no es válido.',
                     'auth/too-many-requests': 'Demasiados intentos. Espera unos minutos.',
-                    'auth/operation-not-allowed': 'El acceso con email no está activado todavía. Avisa a dirección.'
+                    'auth/operation-not-allowed': 'El acceso con email no está activado todavía. Avisa a dirección.',
+                    'auth/configuration-not-found': 'El acceso con email no está activado todavía. Avisa a dirección.',
+                    'auth/invalid-credential': 'Email o contraseña incorrectos.',
+                    'auth/invalid-login-credentials': 'Email o contraseña incorrectos.',
+                    'auth/network-request-failed': 'Sin conexión. Revisa internet e inténtalo de nuevo.'
                 };
-                setMsg(msgs[err.code] || (registering ? 'No se pudo completar el registro.' : 'Email o contraseña incorrectos.'));
+                if (!msgs[err.code]) console.error('[PayGold] Error de acceso:', err.code, err.message);
+                setMsg(msgs[err.code] || ((registering ? 'No se pudo completar el registro' : 'No se pudo iniciar sesión') + ' (' + (err.code || 'error') + ').'));
             }
         });
         $('#spa-pg-email').focus();

@@ -8,7 +8,7 @@ Este documento mantiene el **control de versión única y global** para todo el 
 
 | Parámetro | Valor Actual |
 | :--- | :--- |
-| **Versión Global del Sistema** | **`v2.3.104`** |
+| **Versión Global del Sistema** | **`v2.3.107`** |
 | **Fecha de Última Actualización** | **30/11/2026** |
 | **Estado General** | Operativo en Producción |
 
@@ -47,6 +47,21 @@ Cualquier cambio en los siguientes módulos impacta en la versión global:
 ---
 
 ## 📝 Historial Unificado de Versiones
+
+### [v2.3.107] - 30/11/2026
+- **Tipo:** PATCH
+- **Archivos:** `.firebase/hosting..cache`, `agenda-salas.html`, `agenda-spa.html`, `agenda-terapeutas.html`, `bonos.html`, `catalogo.html`, `configuracion.html`, `disponibilidad-terapeutas.html`, `firebase-config.js`, `firebase.json`, `index.html`, `js/services/paygoldService.js`, `manual-usuario.html`, `package.json`, `pedidos-wc.html`, `personal.html`, `reservas-salas.html`, `reservas-spa.html`, `reservas.html`, `version.json`, `vision-general.html`
+- **Descripción:** Los navegadores comprueban siempre si hay versión nueva de la app (sin esperar a la caché de 1 hora)
+
+### [v2.3.106] - 30/11/2026
+- **Tipo:** PATCH
+- **Archivos:** `agenda-salas.html`, `agenda-spa.html`, `agenda-terapeutas.html`, `bonos.html`, `catalogo.html`, `configuracion.html`, `disponibilidad-terapeutas.html`, `firebase-config.js`, `index.html`, `js/services/paygoldService.js`, `manual-usuario.html`, `package.json`, `pedidos-wc.html`, `personal.html`, `reservas-salas.html`, `reservas-spa.html`, `reservas.html`, `version.json`, `vision-general.html`
+- **Descripción:** PayGold: usuarios de cobro creados desde Control Total (confirmación de email al registrarse)
+
+### [v2.3.105] - 30/11/2026
+- **Tipo:** PATCH
+- **Archivos:** `firebase-config.js`
+- **Descripción:** Corrige la clave de API de Firebase (el inicio de sesión para enviar enlaces PayGold fallaba con api-key-not-valid)
 
 ### [v2.3.104] - 30/11/2026
 - **Tipo:** PATCH

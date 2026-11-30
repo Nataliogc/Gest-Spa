@@ -212,6 +212,10 @@
 
             if (!response.ok || !data.success) {
                 if (response.status === 401) throw new Error("Sesión no válida. Cierra sesión y vuelve a entrar.");
+                if (data.errorCode === 'EMAIL_NOT_VERIFIED') {
+                    if (typeof window.resendPayGoldEmailVerification === 'function') await window.resendPayGoldEmailVerification();
+                    throw new Error(data.error);
+                }
                 if (response.status === 403) throw new Error("Tu usuario está pendiente de autorización para enviar enlaces de pago. Pide a dirección que te autorice.");
                 if (response.status === 409 && !data.error) throw new Error("El importe no coincide con lo pendiente de la reserva.");
                 throw new Error(data.error || `Error Redsys ${data.errorCode || response.status || 'desconocido'}`);
