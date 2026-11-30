@@ -8,8 +8,8 @@ Este documento mantiene el **control de versión única y global** para todo el 
 
 | Parámetro | Valor Actual |
 | :--- | :--- |
-| **Versión Global del Sistema** | **`v2.3.103`** |
-| **Fecha de Última Actualización** | **28/11/2026** |
+| **Versión Global del Sistema** | **`v2.3.104`** |
+| **Fecha de Última Actualización** | **30/11/2026** |
 | **Estado General** | Operativo en Producción |
 
 ---
@@ -47,6 +47,11 @@ Cualquier cambio en los siguientes módulos impacta en la versión global:
 ---
 
 ## 📝 Historial Unificado de Versiones
+
+### [v2.3.104] - 30/11/2026
+- **Tipo:** PATCH
+- **Archivos:** Módulos del sistema
+- **Descripción:** PayGold: sesión autorizada (registro + autorización en Control Total) para enviar enlaces, códigos de reserva numéricos (RS-482193) y pedido Redsys con la reserva delante
 
 ### [v2.3.103] - 28/11/2026
 - **Tipo:** PATCH
