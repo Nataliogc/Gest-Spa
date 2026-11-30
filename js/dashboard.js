@@ -773,6 +773,12 @@ function renderDashboard() {
     };
 
     if (isGlobalSearch) {
+        // Las anuladas no son próximas ni pasadas: van en su propio grupo al final
+        const isAnulada = c => ['anulada', 'anulado', 'cancelada', 'cancelado', 'cancelled'].includes(String(c.status || c.estado || '').toLowerCase());
+        const anuladaRows = dataToShow
+            .filter(isAnulada)
+            .sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '') || (b.hora || '').localeCompare(a.hora || ''));
+        dataToShow = dataToShow.filter(c => !isAnulada(c));
         const upcomingRows = dataToShow
             .filter(c => !isAppointmentPast(c))
             .sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '') || (a.hora || '').localeCompare(b.hora || ''));
@@ -798,6 +804,15 @@ function renderDashboard() {
                     </td>
                 </tr>
                 ${pastRows.map(renderAppointmentRow).join('')}`;
+        }
+        if (anuladaRows.length > 0) {
+            html += `
+                <tr>
+                    <td colspan="8" style="background: #fef2f2; color: #991b1b; font-weight: 700; font-size: 0.78rem; padding: 8px 14px; border-top: 2px solid #f87171; border-bottom: 1px solid #fecaca; letter-spacing: 0.04em;">
+                        <i class="fas fa-ban" style="margin-right: 6px; color: #dc2626;"></i> ANULADAS (${anuladaRows.length})
+                    </td>
+                </tr>
+                ${anuladaRows.map(renderAppointmentRow).join('')}`;
         }
         tbody.innerHTML = html;
     } else {

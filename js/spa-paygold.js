@@ -692,6 +692,14 @@
 
         const res = (typeof currentData !== 'undefined' && Array.isArray(currentData)) ? currentData.find(r => r.id === resId) : null;
 
+        // Reserva anulada: no se generan enlaces de pago (el servidor también lo impide)
+        const estadoRes = String(res?.status || res?.estado || '').trim().toLowerCase();
+        if (res && (['anulada', 'anulado', 'cancelada', 'cancelado', 'cancelled'].includes(estadoRes) || res.anulada === true)) {
+            const msg = "Esta reserva está anulada: no se pueden generar enlaces de pago. Reactívala primero si el cliente va a pagar.";
+            if (typeof showToast === 'function') showToast(msg, "warning"); else alert(msg);
+            return;
+        }
+
         const total = parseFloat(document.getElementById("res-precio-total")?.value) 
             || parseFloat(document.getElementById("res-price-total")?.value) 
             || (res ? parseFloat(res.precio_total || res.precio || 0) : 0);
@@ -895,7 +903,7 @@
                 referenceId: resId,
                 orderRef: loc, // nº de reserva visible (RS-482193): va delante en el pedido Redsys
                 orderId: redsysOrderId,
-                concept: `Rva Spa ${spaOrderDisplay} - ${clientName}`.slice(0, 50),
+                concept: `Reserva Cumbria Bienestar ${loc} - ${clientName}`.slice(0, 120),
                 customerMobile: sendSms ? mobile : "",
                 customerEmail: sendEmail ? email : "",
                 customerName: clientName,
