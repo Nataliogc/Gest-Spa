@@ -8,8 +8,8 @@ Este documento mantiene el **control de versión única y global** para todo el 
 
 | Parámetro | Valor Actual |
 | :--- | :--- |
-| **Versión Global del Sistema** | **`v2.3.114`** |
-| **Fecha de Última Actualización** | **30/11/2026** |
+| **Versión Global del Sistema** | **`v2.3.115`** |
+| **Fecha de Última Actualización** | **01/12/2026** |
 | **Estado General** | Operativo en Producción |
 
 ---
@@ -47,6 +47,11 @@ Cualquier cambio en los siguientes módulos impacta en la versión global:
 ---
 
 ## 📝 Historial Unificado de Versiones
+
+### [v2.3.115] - 01/12/2026
+- **Caja del Día (js/dashboard.js):** un cobro PayGold ya registrado en el historial de pagos de la reserva ya no se vuelve a sumar como "Anticipo PayGold" (se contaba doble).
+- **Caja del Día:** las horas de cobro guardadas en UTC se muestran en hora de España.
+- **Inicio / listado de citas:** las reservas de pack muestran, junto a la etiqueta PACK, su estado de pago (PAGADO / PARCIAL / PAYGOLD / PENDIENTE), calculado sobre el pack completo; se quita el "PACK ·" repetido.
 
 ### [v2.3.114] - 30/11/2026
 - **Tipo:** PATCH

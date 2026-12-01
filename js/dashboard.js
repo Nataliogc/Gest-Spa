@@ -655,11 +655,43 @@ function renderDashboard() {
         }
         // 8. PAQUETE / PACK ORIGEN
         else if (isPackIncluded) {
-            const packTitle = packOriginName || 'Pack multiservicio';
+            const packTitle = String(packOriginName || 'Pack multiservicio').replace(/^PACK\s*[-–—:]\s*/i, '').trim() || 'Pack multiservicio';
+            // Estado de pago del pack completo: el precio y los pagos están en el documento principal
+            const packKey = c.parent_id || '';
+            const packRows = packKey
+                ? dataToShow.filter(x => x.status !== 'anulada' && (x.parent_id === packKey || x.id === packKey))
+                : [c];
+            if (!packRows.includes(c)) packRows.push(c);
+            let packTotal = 0, packPaid = 0, packHasLink = false;
+            packRows.forEach(x => {
+                const t = parseFloat(x.precio_total ?? x.precio ?? x.total ?? x.importe ?? x.payment?.total ?? 0) || 0;
+                let p = 0;
+                if (x.payment && typeof x.payment.paid === 'number') p = x.payment.paid;
+                else if (x.paygold_status === 'COBRADO' || x.paygold_status === 'PAGADO' || !!x.paygold_auth) p = parseFloat(x.paygold_amount || t) || 0;
+                else if (String(x.estado_pago || '').toLowerCase().trim() === 'pagado') p = t;
+                else p = parseFloat(x.paid_amount || x.importe_pagado || 0) || 0;
+                packTotal += t;
+                packPaid += p;
+                if (x.payment_link || x.paygold_link || x.paygold_order) packHasLink = true;
+            });
+            const packPend = Math.max(0, packTotal - packPaid);
+            let packPayHtml = '';
+            if (packTotal > 0.05 && packPend <= 0.05) {
+                packPayHtml = `<span title="Pack abonado: ${packPaid.toFixed(2)}€ (100% Pagado)" style="display:inline-flex; align-items:center; gap:4px; background:#ecfdf5; color:#047857; border:1px solid #a7f3d0; padding:3px 8px; border-radius:6px; font-size:0.7rem; font-weight:700; white-space:nowrap;"><i class="fas fa-check-circle" style="color:#10b981;"></i> PAGADO</span>`;
+            } else if (packTotal > 0.05 && packPaid > 0.05) {
+                packPayHtml = `<span title="Pack: pagado ${packPaid.toFixed(2)}€ - Pendiente ${packPend.toFixed(2)}€" style="display:inline-flex; align-items:center; gap:4px; background:#fff7ed; color:#c2410c; border:1px solid #fed7aa; padding:3px 8px; border-radius:6px; font-size:0.7rem; font-weight:700; white-space:nowrap;"><i class="fas fa-adjust" style="color:#f97316;"></i> PARCIAL ${packPend.toFixed(0)}€</span>`;
+            } else if (packTotal > 0.05 && packHasLink) {
+                packPayHtml = `<span title="Pack: enlace PayGold enviado - Pendiente ${packPend.toFixed(2)}€" style="display:inline-flex; align-items:center; gap:4px; background:#fffbeb; color:#b45309; border:1px solid #fde68a; padding:3px 8px; border-radius:6px; font-size:0.7rem; font-weight:700; white-space:nowrap;"><i class="fas fa-credit-card" style="color:#d97706;"></i> PAYGOLD ${packPend.toFixed(0)}€</span>`;
+            } else if (packTotal > 0.05) {
+                packPayHtml = `<span title="Pack pendiente de pago: ${packPend.toFixed(2)}€" style="display:inline-flex; align-items:center; gap:4px; background:#fef2f2; color:#b91c1c; border:1px solid #fecaca; padding:3px 8px; border-radius:6px; font-size:0.7rem; font-weight:700; white-space:nowrap;"><i class="fas fa-clock" style="color:#ef4444;"></i> PENDIENTE ${packPend.toFixed(0)}€</span>`;
+            }
             paymentBadgeHtml = `
                 <span title="Tratamiento incluido en paquete: ${packTitle}" style="display:inline-flex; align-items:center; gap:4px; background:#fff7ed; color:#c2410c; border:1px solid #fed7aa; padding:3px 8px; border-radius:6px; font-size:0.7rem; font-weight:700; white-space:nowrap;">
                     <i class="fas fa-box" style="color:#ea580c;"></i> PACK · ${packTitle}
-                </span>`;
+                </span>`
+            if (packPayHtml) {
+                paymentBadgeHtml = `<span style="display:inline-flex; flex-wrap:wrap; gap:4px; justify-content:center;">${paymentBadgeHtml}${packPayHtml}</span>`;
+            }
         }
         // 9. SIN CARGO / GRATUITA (solo explícito con sin_cargo o autorización)
         else if (c.sin_cargo === true || origen === 'sin_cargo' || !!(c.sin_cargo_autorizado || c.autorizado_por)) {
@@ -2036,6 +2068,13 @@ window.obtenerDatosCajaDelDia = async function (targetDate = null) {
             // Direct HH:MM or HH:MMh
             const mDirect = s.match(/^(\d{1,2}:\d{2})(?:h)?(?::\d{2})?$/i);
             if (mDirect) return mDirect[1].padStart(5, '0');
+            // ISO con zona (Z / +01:00): convertir a hora de España
+            if (s.includes('T') && /(Z|[+-]\d{2}:?\d{2})$/i.test(s)) {
+                const dt = new Date(s);
+                if (!isNaN(dt.getTime())) {
+                    return dt.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Europe/Madrid' });
+                }
+            }
             // ISO datetime or "YYYY-MM-DD HH:MM" / "DD/MM/YYYY HH:MM"
             const mIso = s.match(/[T\s](\d{2}:\d{2})(?::\d{2})?/);
             if (mIso) {
@@ -2212,6 +2251,8 @@ window.obtenerDatosCajaDelDia = async function (targetDate = null) {
             "reservas_peluqueria", "reservas_cabinas", "reservas_cabina1", "reservas_cabina2", "reservas_cabina3"
         ];
 
+        // Reservas cuyo cobro PayGold ya se ha contado (historial o cobro directo) para no repetirlo como "Anticipo PayGold"
+        const pgCountedDocs = new Set();
         const promises = collections.map(col => db.collection(col).where("fecha", "==", dateToLoad).get());
         const snapshots = await Promise.all(promises);
 
@@ -2258,6 +2299,7 @@ window.obtenerDatosCajaDelDia = async function (targetDate = null) {
                             if (hMetodo.includes("paygold") || hMetodo.includes("pasarela") || hMetodo.includes("redsys")) {
                                 cat = "pasarela";
                                 metodoLabel = "Pasarela PayGold";
+                                pgCountedDocs.add(doc.id);
                             } else if (hMetodo.includes("tarjeta") || hMetodo.includes("tpv") || hMetodo.includes("card")) {
                                 cat = "tarjeta";
                                 metodoLabel = "Tarjeta (TPV)";
@@ -2299,6 +2341,7 @@ window.obtenerDatosCajaDelDia = async function (targetDate = null) {
                     const amt = parseFloat(d.paygold_amount || (d.payment ? d.payment.paid : 0) || d.pagado || d.paid_amount || 0);
                     if (amt > 0) {
                         countedKeys.add(key);
+                        pgCountedDocs.add(doc.id);
                         const metodo = String(d.metodo_pago || d.payment_method || "").toLowerCase();
                         if (metodo.includes("bono")) return;
 
@@ -2353,7 +2396,7 @@ window.obtenerDatosCajaDelDia = async function (targetDate = null) {
         pgSnaps.forEach(snap => {
             snap.forEach(doc => {
                 const key = `res_pg_${doc.id}`;
-                if (countedKeys.has(key) || countedKeys.has(`res_${doc.id}`)) return;
+                if (countedKeys.has(key) || countedKeys.has(`res_${doc.id}`) || pgCountedDocs.has(doc.id)) return;
                 countedKeys.add(key);
 
                 const d = doc.data();
