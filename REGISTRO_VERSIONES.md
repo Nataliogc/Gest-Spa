@@ -50,8 +50,8 @@ Cualquier cambio en los siguientes módulos impacta en la versión global:
 
 ### [v2.3.116] - 07/12/2026
 - **Tipo:** PATCH
-- **Archivos:** `reservas-salas.html`, `reservas-spa.html`, `reservas.html`
-- **Descripción:** Reservas (Spa, Salas y general): el botón de asistencia confirmada pasa a fondo verde sólido con icono blanco (antes casi blanco, apenas se distinguía); el botón 'Confirmar asistencia' pendiente pasa a fondo naranja claro para diferenciarlo del ya marcado.
+- **Archivos:** `index.html`, `js/dashboard.js`, `reservas-salas.html`, `reservas-spa.html`, `reservas.html`
+- **Descripción:** Inicio (listado de citas) y Reservas (Spa, Salas y general): el botón de asistencia confirmada pasa a fondo verde intenso con icono blanco y borde grueso (antes casi blanco, apenas se distinguía); el botón 'Confirmar asistencia' pendiente pasa a fondo naranja intenso con icono blanco, para diferenciarlo claramente del ya marcado.
 
 ### [v2.3.115] - 01/12/2026
 - **Caja del Día (js/dashboard.js):** un cobro PayGold ya registrado en el historial de pagos de la reserva ya no se vuelve a sumar como "Anticipo PayGold" (se contaba doble).
@@ -448,7 +448,7 @@ Cualquier cambio en los siguientes módulos impacta en la versión global:
 
 ### [v2.3.46] - 13/11/2026
 - **Tipo:** PATCH
-- **Archivos:** `js/dashboard.js`, `reservas-salas.html`, `reservas-spa.html`, `reservas.html`
+- **Archivos:** `index.html`, `js/dashboard.js`, `reservas-salas.html`, `reservas-spa.html`, `reservas.html`
 - **Descripción:** Corrección de coherencia de pagos en Dashboard vs Modal y asignación incondicional de badge `SOCIO`:
   1. **Coherencia Total Dashboard vs Modal:** Se eliminó la incoherencia donde el Dashboard mostraba `PAGADO` mientras el modal de pago registraba `PAGADO: 0.00€, PENDIENTE: 49.90€`. Si el bloque de control de pagos registra explícitamente 0€ abonados, el Dashboard nunca asumirá que está pagado.
   2. **Píldora `SOCIO` Incondicional:** Cualquier reserva de socio o socia (ej. 'pilar moreno socia', 'ISIDRO CRUZ(SOCIO)') muestra siempre en el Dashboard su distintivo oficial verde `SOCIO`, sin depender de si la reserva tiene tarifa 0€ o tarifa previa en base de datos.
@@ -514,12 +514,12 @@ Cualquier cambio en los siguientes módulos impacta en la versión global:
 
 ### [v2.3.38] - 13/11/2026
 - **Tipo:** PATCH
-- **Archivos:** `js/dashboard.js`, `reservas-salas.html`, `reservas.html`, `reservas-spa.html`, `scripts/test-sin-cargo-and-price-preservation.js`
+- **Archivos:** `index.html`, `js/dashboard.js`, `reservas-salas.html`, `reservas.html`, `reservas-spa.html`, `scripts/test-sin-cargo-and-price-preservation.js`
 - **Descripción:** Código de colores y distintivos visuales diferenciados por origen y estado de reserva: Hotel Incluido (Azul/Índigo), Hotel No Incluido (Violeta/Púrpura con importe pendiente), Bono Spa (Verde Teal), Groupon (Verde Menta), Smartbox (Naranja Cálido), Wonderbox (Dorado/Ámbar), Ego Experiencias (Fucsia/Rosa), Pagado (Verde Éxito), Pendiente (Rojo Alerta), Parcial (Naranja Intenso), PayGold (Ámbar Pasarela) y Sin Cargo (Miel/Regalo). Homogeneizado en Dashboard de Inicio y en las tablas de detalle de reservas.
 
 ### [v2.3.37] - 13/11/2026
 - **Tipo:** PATCH
-- **Archivos:** `js/dashboard.js`, `reservas-salas.html`, `reservas-spa.html`, `reservas.html`, `scripts/test-sin-cargo-and-price-preservation.js`
+- **Archivos:** `index.html`, `js/dashboard.js`, `reservas-salas.html`, `reservas-spa.html`, `reservas.html`, `scripts/test-sin-cargo-and-price-preservation.js`
 - **Descripción:** Corrección de preservación de precio/total guardado al consultar reservas en modal de edición (evita recálculo no deseado que reducía totales como PayGold 100€ a 50€). Implementación de soporte para reservas "Sin Cargo / Gratuita (0.00 €)" con campo obligatorio "Autorizado por", distintivo SIN CARGO en agenda y tabla, y asistente de 1-clic "Aplicar Tarifa Catálogo" cuando un servicio tiene precio oficial configurado en el catálogo maestro.
 
 ### [v2.3.36] - 12/11/2026
@@ -624,7 +624,7 @@ Cualquier cambio en los siguientes módulos impacta en la versión global:
 
 ### [v2.3.16] - 10/11/2026
 - **Tipo:** PATCH
-- **Archivos:** `js/dashboard.js`, `reservas-salas.html`, `reservas-spa.html`, `reservas.html`
+- **Archivos:** `index.html`, `js/dashboard.js`, `reservas-salas.html`, `reservas-spa.html`, `reservas.html`
 - **Descripción:** Correccion indicador de pago en dashboard y reservas para citas con precio sin precio_total explicito
 
 ### [v2.3.15] - 10/11/2026

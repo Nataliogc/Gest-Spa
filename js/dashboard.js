@@ -773,11 +773,11 @@ function renderDashboard() {
                 <td class="col-acciones" style="vertical-align: middle; text-align:center; white-space: nowrap;">
                     <div style="display:inline-flex; align-items:center; justify-content:center; gap:5px;">
                         ${isConfirmed && !isNoShow && !c.attended ? `
-                            <button class="btn-icon" title="Marcar reserva confirmada por cliente" onclick="markAttendance('${c.id}', '${c.moduleType}')" style="color:#f59e0b;">
+                            <button class="btn-icon" title="Marcar reserva confirmada por cliente" onclick="markAttendance('${c.id}', '${c.moduleType}')" style="color:#ffffff; background:#f97316; border:2px solid #c2410c; border-radius:6px; padding:4px 8px; box-shadow:0 2px 6px rgba(249,115,22,0.5);">
                                 <i class="fas fa-user-check"></i>
                             </button>
                         ` : (c.attended && !isNoShow ? `
-                            <button class="btn-icon" title="Reserva confirmada por cliente - Desmarcar" onclick="unmarkAttendance('${c.id}', '${c.moduleType}')" style="color:#10b981;">
+                            <button class="btn-icon" title="Reserva confirmada por cliente - Desmarcar" onclick="unmarkAttendance('${c.id}', '${c.moduleType}')" style="color:#ffffff; background:#059669; border:2px solid #065f46; border-radius:6px; padding:4px 8px; box-shadow:0 2px 6px rgba(5,150,105,0.5);">
                                 <i class="fas fa-check-double"></i>
                             </button>
                         ` : (isNoShow ? `
