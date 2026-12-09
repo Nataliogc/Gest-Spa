@@ -8,8 +8,8 @@ Este documento mantiene el **control de versión única y global** para todo el 
 
 | Parámetro | Valor Actual |
 | :--- | :--- |
-| **Versión Global del Sistema** | **`v2.3.116`** |
-| **Fecha de Última Actualización** | **07/12/2026** |
+| **Versión Global del Sistema** | **`v2.4.0`** |
+| **Fecha de Última Actualización** | **09/12/2026** |
 | **Estado General** | Operativo en Producción |
 
 ---
@@ -47,6 +47,11 @@ Cualquier cambio en los siguientes módulos impacta en la versión global:
 ---
 
 ## 📝 Historial Unificado de Versiones
+
+### [v2.4.0] - 09/12/2026
+- **Tipo:** MINOR
+- **Archivos:** `disponibilidad-terapeutas.html`
+- **Descripción:** Agenda de Terapeutas (disponibilidad-terapeutas.html): cada cita muestra los demás servicios del mismo cliente ese día, indicando si van ANTES o DESPUÉS, con horario, servicio, sala y terapeuta (o 'Sin terapeuta' si no lo tiene, p. ej. Circuito Spa). Se detecta por misma reserva (RS-/pack) o por mismo nombre y teléfono. Al pulsar el aviso se abre esa reserva.
 
 ### [v2.3.116] - 07/12/2026
 - **Tipo:** PATCH

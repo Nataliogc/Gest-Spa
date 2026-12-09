@@ -230,6 +230,65 @@
             text-decoration: none !important;
         }
 
+        /* SERVICIOS ENLAZADOS DEL CLIENTE (antes / después) */
+        .linked-services {
+            margin-top: 6px;
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+
+        .linked-svc {
+            font-size: 0.68rem;
+            line-height: 1.25;
+            padding: 3px 6px;
+            border-radius: 6px;
+            background: #fffbeb;
+            border: 1px solid #fde68a;
+            color: #92400e;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            cursor: pointer;
+        }
+
+        .linked-svc.after {
+            background: #eff6ff;
+            border-color: #bfdbfe;
+            color: #1e40af;
+        }
+
+        .linked-svc .linked-dir {
+            font-weight: 800;
+            text-transform: uppercase;
+            font-size: 0.6rem;
+            letter-spacing: 0.03em;
+            white-space: nowrap;
+        }
+
+        .linked-svc .linked-txt {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            flex: 1;
+            min-width: 0;
+        }
+
+        .linked-svc .linked-staff {
+            font-weight: 700;
+            white-space: nowrap;
+            opacity: 0.85;
+        }
+
+        .linked-svc .linked-staff.none {
+            color: #b45309;
+            font-style: italic;
+        }
+
+        .booking-item.status-anulada .linked-services {
+            display: none;
+        }
+
         /* FREE SLOT BLOCK */
         .free-slots-section {
             margin-top: 15px;
@@ -428,7 +487,7 @@
     <div class="sidebar">
         <div style="display: flex; align-items: center; gap: 15px;">
             <img src="logo-spa.jpg" alt="Cumbria Bienestar" style="height: 65px; width: auto; object-fit: contain;">
-            <span class="global-version-badge" title="Gest-Spa / Zenith Manager v2.3.116 (07/12/2026)">v2.3.116</span>
+            <span class="global-version-badge" title="Gest-Spa / Zenith Manager v2.4.0 (09/12/2026)">v2.4.0</span>
         </div>
 
         <ul class="nav-links" style="flex:1;">
@@ -878,6 +937,7 @@
                                     <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:180px;">${b.nombre || 'Cliente'}</span>
                                     ${b.telefono ? `<span style="font-size:0.65rem; opacity:0.7;">· ${b.telefono.slice(-4)}</span>` : ''}
                                 </div>
+                                ${isAnulada ? '' : renderLinkedServices(b, allBookings)}
                             </div>
                         `;
                     });
@@ -931,6 +991,91 @@
         }
 
         // --- HELPERS ---
+
+        // ---- Servicios del mismo cliente antes / después (con o sin terapeuta) ----
+        function linkNorm(v) {
+            return String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+                .toLowerCase().replace(/\s+/g, ' ').trim();
+        }
+
+        function linkPhone(v) {
+            return String(v || '').replace(/\D/g, '').slice(-9);
+        }
+
+        function linkEscape(v) {
+            return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+
+        function isSameClientBooking(a, b) {
+            // 1) Misma reserva (pack / multi-servicio)
+            const ra = String(a.res_id || ''), rb = String(b.res_id || '');
+            if (ra && ra.startsWith('RS-') && ra === rb) return true;
+            const ga = a.parent_id || a.id, gb = b.parent_id || b.id;
+            if (ga && ga === gb) return true;
+
+            // 2) Reservas independientes del mismo cliente (mismo nombre y, si ambos lo tienen, mismo teléfono)
+            const na = linkNorm(a.nombre), nb = linkNorm(b.nombre);
+            if (!na || na !== nb || na === 'cliente') return false;
+            const pa = linkPhone(a.telefono), pb = linkPhone(b.telefono);
+            if (pa && pb && pa !== pb) return false;
+            return true;
+        }
+
+        function getLinkedBookingStaffLabel(b) {
+            const names = [b.staff_name || b.terapeuta, b.staff_name2 || b.terapeuta2]
+                .map(x => String(x || '').trim())
+                .filter(x => x && !['sin asignar', 'sin terapeuta', 'ninguno', '-'].includes(x.toLowerCase()));
+            if (names.length === 0) return null;
+            return names.map(full => {
+                const st = activeStaffList.find(s => linkNorm(s.nombre || s.name) === linkNorm(full));
+                return (st && (st.alias || st.nombre)) || full;
+            }).join(' + ');
+        }
+
+        function renderLinkedServices(booking, allBookings) {
+            if (!booking.hora || !Array.isArray(allBookings)) return '';
+            const myStart = timeToMinutes(booking.hora);
+
+            const linked = allBookings.filter(o =>
+                o && o.id !== booking.id &&
+                o.status !== 'anulada' &&
+                o.hora &&
+                timeToMinutes(o.hora) !== myStart && // mismo inicio = acompañante en paralelo, no antes/después
+                isSameClientBooking(booking, o)
+            );
+            if (linked.length === 0) return '';
+
+            // Evitar duplicados (misma hora + mismo servicio + misma sala)
+            const seen = new Set();
+            const unique = linked.filter(o => {
+                const k = `${o.hora}|${linkNorm(o.servicio || o.nombre_servicio)}|${o._collection}`;
+                if (seen.has(k)) return false;
+                seen.add(k);
+                return true;
+            }).sort((x, y) => timeToMinutes(x.hora) - timeToMinutes(y.hora));
+
+            let out = '<div class="linked-services">';
+            unique.forEach(o => {
+                const start = timeToMinutes(o.hora);
+                const isBefore = start < myStart;
+                const dur = parseInt(o.duracion) || 60;
+                const range = `${o.hora}-${minutesToTime(start + dur)}`;
+                const svc = o.servicio || o.nombre_servicio || 'Servicio';
+                const room = collectionToRoomLabel(o._collection) || '';
+                const staffLbl = getLinkedBookingStaffLabel(o);
+                const tip = `${isBefore ? 'Antes' : 'Después'}: ${range} ${svc} ${room ? '(' + room + ')' : ''} · ${staffLbl || 'Sin terapeuta'}`;
+                out += `
+                    <div class="linked-svc ${isBefore ? 'before' : 'after'}" title="${linkEscape(tip)}"
+                         onclick="event.stopPropagation(); openEditReservation('${o.id}', '${o._collection || 'reservas_spa'}')">
+                        <i class="fas ${isBefore ? 'fa-arrow-up' : 'fa-arrow-down'}" style="font-size:0.6rem;"></i>
+                        <span class="linked-dir">${isBefore ? 'Antes' : 'Después'}</span>
+                        <span class="linked-txt">${range} · ${linkEscape(svc)}${room ? ' · ' + linkEscape(room) : ''}</span>
+                        <span class="linked-staff ${staffLbl ? '' : 'none'}">${staffLbl ? linkEscape(staffLbl) : 'Sin terapeuta'}</span>
+                    </div>`;
+            });
+            out += '</div>';
+            return out;
+        }
 
         function calculateFreeSlots(shifts, bookings) {
             let slots = new Set();
