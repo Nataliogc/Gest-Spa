@@ -19,7 +19,7 @@ window.db.settings({ experimentalAutoDetectLongPolling: true, merge: true });
 console.log("Firebase Initialized - Mode: Dynamic Sync (Long Polling)");
 
 // --- CONTROL DE VERSIÓN GLOBAL ÚNICA ---
-window.GEST_SPA_VERSION = 'v2.4.2';
+window.GEST_SPA_VERSION = 'v2.4.3';
 window.GEST_SPA_UPDATE_DATE = '11/12/2026';
 
 function initGlobalVersionBadge() {

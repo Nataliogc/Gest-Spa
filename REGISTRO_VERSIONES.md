@@ -8,7 +8,7 @@ Este documento mantiene el **control de versión única y global** para todo el 
 
 | Parámetro | Valor Actual |
 | :--- | :--- |
-| **Versión Global del Sistema** | **`v2.4.2`** |
+| **Versión Global del Sistema** | **`v2.4.3`** |
 | **Fecha de Última Actualización** | **11/12/2026** |
 | **Estado General** | Operativo en Producción |
 
@@ -47,6 +47,11 @@ Cualquier cambio en los siguientes módulos impacta en la versión global:
 ---
 
 ## 📝 Historial Unificado de Versiones
+
+### [v2.4.3] - 11/12/2026
+- **Tipo:** PATCH
+- **Archivos:** `disponibilidad.html`
+- **Descripción:** App móvil de terapeutas (disponibilidad.html): al pulsar una cita se abre una ficha minimalista de solo lectura con hora inicio-fin, servicio y duración, sala, cliente (pax), teléfono (pulsable para llamar), habitación, terapeuta(s), nº de reserva, observaciones y otros servicios del cliente ese día (también pulsables). Antes solo mostraba las observaciones.
 
 ### [v2.4.2] - 11/12/2026
 - **Tipo:** PATCH
