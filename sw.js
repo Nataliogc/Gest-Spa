@@ -1,4 +1,4 @@
-const CACHE_NAME = 'spa-availability-v6';
+const CACHE_NAME = 'spa-availability-v7';
 const urlsToCache = [
     './disponibilidad.html',
     'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css'

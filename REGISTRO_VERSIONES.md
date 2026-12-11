@@ -8,8 +8,8 @@ Este documento mantiene el **control de versión única y global** para todo el 
 
 | Parámetro | Valor Actual |
 | :--- | :--- |
-| **Versión Global del Sistema** | **`v2.4.0`** |
-| **Fecha de Última Actualización** | **09/12/2026** |
+| **Versión Global del Sistema** | **`v2.4.2`** |
+| **Fecha de Última Actualización** | **11/12/2026** |
 | **Estado General** | Operativo en Producción |
 
 ---
@@ -47,6 +47,16 @@ Cualquier cambio en los siguientes módulos impacta en la versión global:
 ---
 
 ## 📝 Historial Unificado de Versiones
+
+### [v2.4.2] - 11/12/2026
+- **Tipo:** PATCH
+- **Archivos:** `agenda-salas.html`, `agenda-spa.html`, `agenda-terapeutas.html`, `bonos.html`, `catalogo.html`, `configuracion.html`, `disponibilidad-terapeutas.html`, `disponibilidad.html`, `firebase-config.js`, `index.html`, `manual-usuario.html`, `package.json`, `pedidos-wc.html`, `personal.html`, `reservas-salas.html`, `reservas-spa.html`, `reservas.html`, `sw.js`, `version.json`, `vision-general.html`
+- **Descripción:** App móvil de terapeutas (disponibilidad.html): se muestra la versión de la aplicación en la cabecera, junto a ZENITH SPA.
+
+### [v2.4.1] - 11/12/2026
+- **Tipo:** PATCH
+- **Archivos:** `disponibilidad.html`, `sw.js`
+- **Descripción:** App móvil de terapeutas (disponibilidad.html): las citas se muestran con el mismo formato que la agenda de escritorio (hora, duración, nº de reserva #RS-, sala CAB/VIP, servicio en su color, cliente) e incluyen los avisos ANTES/DESPUÉS de otros servicios del cliente. La fecha abre el calendario al pulsarla y hay botón HOY. El estado 'Trabaja hoy / Día libre' y los turnos se calculan con el horario real de la terapeuta (antes marcaba Día libre aunque trabajara). Caché de la app renovada (v8).
 
 ### [v2.4.0] - 09/12/2026
 - **Tipo:** MINOR
