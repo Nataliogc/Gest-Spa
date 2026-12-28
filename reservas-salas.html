@@ -500,7 +500,7 @@
         <!-- LEFT: Cumbria Logo -->
         <div style="display: flex; align-items: center; gap: 15px;">
             <img src="logo-spa.jpg" alt="Cumbria Bienestar" style="height: 65px; width: auto; object-fit: contain;">
-            <span class="global-version-badge" title="Gest-Spa / Zenith Manager v2.4.3 (11/12/2026)">v2.4.3</span>
+            <span class="global-version-badge" title="Gest-Spa / Zenith Manager v2.4.4 (28/12/2026)">v2.4.4</span>
         </div>
 
         <ul class="nav-links" style="flex:1;">
@@ -1405,6 +1405,7 @@
     <script src="js/app-core.js?v=2.3.99"></script>
     <script src="js/bono-sessions-helper.js?v=2.3.99"></script>
     <script src="js/monedero-helper.js"></script>
+    <script src="js/payment-safe.js?v=2.4.4"></script>
     <script src="js/spa-packs-registry.js?v=2.3.102"></script>
     <script src="js/service-catalog.js?v=1"></script>
     <script src="js/service-pricing.js?v=2.3.98"></script>
@@ -7996,10 +7997,8 @@
                         // Check for Collection Move (Room Change) - operación atómica con batch para evitar duplicados
                         if (originalColl && originalColl !== targetColl && originalColl !== 'reservas_cabinas_placeholder') {
                             console.log(`[MOVE] Moving reservation ${id} atomically from ${originalColl} to ${targetColl}`);
-                            const batch = db.batch();
-                            batch.set(db.collection(targetColl).doc(id), payload);
-                            batch.delete(db.collection(originalColl).doc(id));
-                            await batch.commit();
+                            // Conserva los pagos y demás datos guardados
+                            await window.PaymentSafe.moveReservation(db, originalColl, targetColl, id, payload);
                         } else {
                             // Standard Update (con fallback por si el documento estaba en otra colección)
                             try {
@@ -8007,14 +8006,7 @@
                             } catch (updErr) {
                                 if (updErr && (updErr.code === 'not-found' || /No document to update/i.test(updErr.message || ''))) {
                                     const roomColls = ['reservas_cabina1', 'reservas_cabina2', 'reservas_cabina3', 'reservas_suite', 'reservas_panacea', 'reservas_vip', 'reservas_peluqueria'];
-                                    const batch = db.batch();
-                                    batch.set(db.collection(targetColl).doc(id), payload);
-                                    for (const c of roomColls) {
-                                        if (c === targetColl) continue;
-                                        const oldSnap = await db.collection(c).doc(id).get();
-                                        if (oldSnap.exists) batch.delete(db.collection(c).doc(id));
-                                    }
-                                    await batch.commit();
+                                    await window.PaymentSafe.moveReservation(db, roomColls, targetColl, id, payload);
                                 } else {
                                     throw updErr;
                                 }
@@ -9829,7 +9821,6 @@
                     submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Guardando...';
                 }
 
-                const newPaid = paid + amount;
                 const historyItem = {
                     fecha: new Date().toISOString(),
                     importe: amount,
@@ -9837,18 +9828,11 @@
                     usuario: window.currentUser?.name || 'recepcion'
                 };
 
-                const paymentUpdate = {
-                    paid: newPaid,
-                    history: (res.payment && res.payment.history) ? [...res.payment.history, historyItem] : [historyItem]
-                };
 
                 const col = res._moduleCode ? MODULES[res._moduleCode].collection : currentModule.collection;
 
-                await db.collection(col).doc(resId).update({
-                    payment: paymentUpdate,
-                    service_payment_status: (newPaid >= total - 0.05) ? 'paid' : 'partial',
-                    updated_at: new Date().toISOString()
-                });
+                // Suma sobre lo pagado ahora en la base de datos (puede haber entrado un cobro online)
+                const paymentUpdate = await window.PaymentSafe.addLocalPayment(db, db.collection(col).doc(resId), historyItem, total);
 
                 showToast("Pago registrado correctamente", "success");
 

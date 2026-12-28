@@ -8,8 +8,8 @@ Este documento mantiene el **control de versión única y global** para todo el 
 
 | Parámetro | Valor Actual |
 | :--- | :--- |
-| **Versión Global del Sistema** | **`v2.4.3`** |
-| **Fecha de Última Actualización** | **11/12/2026** |
+| **Versión Global del Sistema** | **`v2.4.4`** |
+| **Fecha de Última Actualización** | **28/12/2026** |
 | **Estado General** | Operativo en Producción |
 
 ---
@@ -47,6 +47,11 @@ Cualquier cambio en los siguientes módulos impacta en la versión global:
 ---
 
 ## 📝 Historial Unificado de Versiones
+
+### [v2.4.4] - 28/12/2026
+- **Tipo:** PATCH
+- **Archivos:** `reservas-salas.html`, `reservas-spa.html`, `reservas.html`, `js/payment-safe.js`, `scripts/test-payment-safe.js`
+- **Descripción:** Al cambiar una reserva de cabina se conservan los pagos y el enlace PayGold; el cobro en recepción se suma a lo pagado en ese momento, sin pisar un pago online
 
 ### [v2.4.3] - 11/12/2026
 - **Tipo:** PATCH
