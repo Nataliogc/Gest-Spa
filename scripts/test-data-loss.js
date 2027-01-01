@@ -215,6 +215,41 @@ const test = async (name, fn) => {
     await test('MesaChef funcionando: no da avisos', async () =>
         assert.equal((await mesachef(true, async w => { await w.syncReservationToMesachef('r1', menu); await w.syncReservationToMesachef('r1', { ...menu, status: 'anulada' }); })).length, 0));
 
+    // «SPA y Sabores»: recuerda la comida solo si no hay reserva en MesaChef (con o sin número de mesa)
+    const meal = async (payload, { mesas = [], voucher = null, fail = false } = {}) => {
+        const w = makeWindow(makeDb({ spa_vouchers: voucher ? { B1: voucher } : {} }));
+        const avisos = [];
+        w.parent = w;
+        w.spaAviso = m => avisos.push(m);
+        w.getMesachefFirestore = () => ({});
+        w.findMesachefReservations = async codes => Object.assign(mesas.filter(m => codes.length ? codes.includes(m.campoBono) : m.porNombre), { incomplete: fail });
+        await w.remindMissingMeal('r1', { nombre: 'Ana', fecha: '2099-01-13', hora: '17:00', pax: 2, servicio: 'SPA y Sabores', origen: 'particular', ...payload });
+        return avisos;
+    };
+    const conBono = { origen: 'bono', bono: 'B1', servicio: 'Circuito spa - 60′' };
+    const sabores = used => ({ producto: 'SPA y Sabores', items_desglosados: [{ name: 'Circuito spa', sessions: 1, used: 1 }, { name: 'Menú en Restaurante', sessions: 1, used }] });
+    await test('comida: avisa si un SPA y Sabores no la tiene reservada', async () => {
+        const a = await meal({});
+        assert.equal(a.length, 1);
+        assert.match(a[0], /Falta reservar la comida: Ana, 13\/01\/2099, 2 personas/);
+        assert.equal((await meal(conBono, { voucher: sabores(0) })).length, 1);
+        assert.equal((await meal({}, { mesas: [{ porNombre: true, estado: 'anulada', fecha: '2099-01-13' }] })).length, 1);
+        assert.equal((await meal(conBono, { voucher: sabores(0), mesas: [{ campoBono: 'B1', estado: 'confirmada', fecha: '2020-01-01' }] })).length, 1);
+    });
+    await test('comida: no molesta si ya está reservada, gastada, pasada, anulada o no incluida', async () => {
+        const ok = { estado: 'confirmada', fecha: '2099-01-13', mesa: '' };
+        assert.deepEqual(await meal({}, { mesas: [{ ...ok, porNombre: true }] }), []);
+        assert.deepEqual(await meal(conBono, { voucher: sabores(0), mesas: [{ ...ok, campoBono: 'B1' }] }), []);
+        assert.deepEqual(await meal(conBono, { voucher: sabores(0), mesas: [{ ...ok, porNombre: true }, { ...ok, campoBono: 'B1', estado: 'anulada' }] }), []);
+        assert.deepEqual(await meal(conBono, { voucher: sabores(1) }), []);
+        assert.deepEqual(await meal({ fecha: '2020-01-01' }), []);
+        assert.deepEqual(await meal({ status: 'anulada' }), []);
+        assert.deepEqual(await meal({ servicio: 'Circuito Spa' }), []);
+        assert.deepEqual(await meal(conBono, { voucher: { producto: 'Circuito spa' } }), []);
+    });
+    await test('comida: si MesaChef no responde, pide comprobarla', async () =>
+        assert.match((await meal({}, { fail: true }))[0], /MesaChef no responde\. Comprueba si tiene reservada la comida/));
+
     const history = async opts => makeWindow(makeDb(sessions(3), opts)).renderVoucherHistory('B1');
     await test('historial: avisa si la lectura es incompleta', async () => {
         assert.equal((await history({ failCols: ['reservas_cabina1'] })).incomplete, true);

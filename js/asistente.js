@@ -15,6 +15,8 @@
 
     // Primer texto que coincide: qué significa y qué hacer
     const HELP = [
+        [/reservada la comida/i, 'Abre MesaChef y busca al cliente. Si no tiene la comida reservada, pregúntale qué día y a qué hora quiere comer y apúntala. Si MesaChef no abre, llama al restaurante.'],
+        [/reservar la comida/i, 'Pregunta al cliente qué día y a qué hora quiere comer. Si viene con bono, abre su ficha en Bonos y pulsa «Reservar» en el menú. Si no, o si no sale ese botón, apúntalo en MesaChef.'],
         [/a mano en mesachef|cámbiala a mano|no ha llegado a mesachef/i, 'Abre MesaChef y hazlo allí ahora. Si sigue sin responder, llama al restaurante y avisa a la persona responsable.'],
         [/el origen solo puede ser|sabores no admite/i, 'Elige el Origen correcto. Si el cliente viene al circuito con el hotel o con una caja regalo, haz esa reserva en la pantalla Spa.'],
         [/solo l[oa]s? gestiona la recepci[oó]n del spa/i, 'Avisa a la recepción del spa para que lo haga desde su ordenador.'],

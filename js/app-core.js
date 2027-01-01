@@ -2665,6 +2665,55 @@ window.syncReservationToMesachef = async function (id, payload) {
 };
 
 /**
+ * «SPA y Sabores» guarda solo el circuito: si no hay reserva de la comida en MesaChef, lo recuerda.
+ * Basta con la reserva: el número de mesa lo ponen los camareros. Solo lee; nunca impide guardar.
+ */
+window.remindMissingMeal = async function (id, payload) {
+    try {
+        const service = [payload?.servicio, ...(payload?.complementos || [])].join(' ');
+        const isOff = ['anulada', 'cancelada'].includes((payload?.status || '').toLowerCase());
+        if (!id || !payload?.fecha || isOff || payload.fecha < new Date().toLocaleDateString('sv-SE')) return;
+        const withMeal = /sabores/i.test(service);
+        const withVoucher = payload.origen === 'bono' && payload.bono;
+        if (!withMeal && !(withVoucher && /circuito/i.test(service))) return;
+
+        if (withVoucher) {
+            const snap = await db.collection('spa_vouchers').doc(String(payload.bono).trim()).get();
+            const voucher = snap.exists ? snap.data() : null;
+            if (!withMeal && !/sabores/i.test(voucher?.producto || '')) return;
+            const meals = (voucher?.items_desglosados || []).filter(i => /restaurante|men[uú]/i.test(`${i.name} ${i.space}`));
+            if (meals.length && meals.every(i => (parseInt(i.used) || 0) >= (parseInt(i.sessions) || 1))) return; // comida ya gastada
+        }
+
+        const person = { fecha: payload.fecha, nombre: payload.nombre || payload.cliente, telefono: payload.tel || payload.telefono };
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const lookup = async codes => {
+            const docs = await window.findMesachefReservations(codes, person);
+            return {
+                incomplete: docs.incomplete,
+                found: docs.some(d => !['anulada', 'cancelada'].includes((d.estado || '').toLowerCase())
+                    && !((d.fecha?.toDate ? d.fecha.toDate() : new Date(d.fecha)) < today))
+            };
+        };
+        const search = async () => {
+            if (!window.getMesachefFirestore()) return { incomplete: true };
+            const byCode = await lookup([id, payload.res_id, payload.bono].filter(Boolean));
+            // La comida puede estar a nombre del cliente con el bono escrito de otra forma
+            return byCode.found || byCode.incomplete ? byCode : lookup([]);
+        };
+        const result = await Promise.race([search(), new Promise(r => setTimeout(() => r({ incomplete: true }), 6000))]);
+        if (result.found) return;
+        const who = mesachefDetail(person.nombre, payload.fecha, '', payload.pax);
+        warnMesachef(result.incomplete
+            ? `La reserva del spa está guardada, pero MesaChef no responde. Comprueba si tiene reservada la comida: ${who}.`
+            : `La reserva del spa está guardada. Falta reservar la comida: ${who}.`);
+    } catch (err) {
+        console.warn('[MESACHEF] No se ha podido comprobar la comida:', err);
+    }
+};
+
+/**
  * Cancels a spa reservation in Mesachef if it exists.
  * Devuelve { pending, found }: si algo no ha llegado (ya avisado) y cuántas mesas se han encontrado.
  */
