@@ -2716,6 +2716,56 @@ window.remindMissingMeal = async function (id, payload) {
     }
 };
 
+/** Avisa si se reserva para más personas de las que pagó el bono. soldPax = 0: no se sabe, no avisa. */
+window.watchSoldPax = function (soldPax) {
+    const input = document.getElementById('res-pax');
+    if (!input) return;
+    input.dataset.soldPax = soldPax || '';
+    if (input.dataset.soldWatch) return;
+    input.dataset.soldWatch = '1';
+    input.addEventListener('change', () => {
+        const sold = parseInt(input.dataset.soldPax, 10) || 0;
+        const isVoucher = document.getElementById('res-origen')?.value === 'bono';
+        if (!sold || !isVoucher || (parseInt(input.value, 10) || 0) <= sold) return;
+        const message = `Este bono es para ${sold === 1 ? '1 persona' : `${sold} personas`} y estás reservando para ${input.value}.`;
+        if (window.spaAviso) window.spaAviso(message, 'warning');
+        else alert(message);
+    });
+};
+
+/** Cuadro de anular: con bono y comida reservada, pregunta si se anula solo el spa o las dos cosas. */
+window.getMealCancelOptions = async function (id, resData) {
+    const { activeDocs, summary } = await window.getActiveMesachefReservationsForRes(id, resData);
+    if (!activeDocs.length) return { html: '', buttons: {} };
+    const withVoucher = resData.origen === 'bono' && Boolean(resData.bono);
+    const more = activeDocs.length > 1 ? ` y ${activeDocs.length - 1} más` : '';
+    const title = withVoucher ? 'Este bono tiene también la comida reservada:' : '⚠️ También se anulará la reserva en Mesachef:';
+    const note = withVoucher ? '<br>Lo que anules vuelve al bono y se puede reservar otro día.' : '';
+    return {
+        html: `<div style="margin-top:10px; padding:8px 10px; border-radius:6px; background:#fef3c7; border:1px solid #fcd34d; color:#92400e; font-size:0.85rem;"><strong>${title}</strong><br>${summary || 'Reserva activa vinculada'}${more}${note}</div>`,
+        buttons: withVoucher ? {
+            confirmButtonText: 'Anular spa y comida',
+            showDenyButton: true,
+            denyButtonText: 'Solo el spa',
+            denyButtonColor: '#0284c7',
+            cancelButtonText: 'No anular nada'
+        } : {}
+    };
+};
+
+/** La comida anulada en MesaChef se devuelve también al bono con el que se reservó. */
+async function releaseVoucherMeal(mesachefId, detail) {
+    try {
+        const snap = await db.collection('reservas_restaurante').where('external_id', '==', mesachefId).get();
+        for (const doc of snap.docs) {
+            if (doc.data().origen === 'bono') await window.VoucherSafe.cancelRestaurantBooking(db, doc.id);
+        }
+    } catch (err) {
+        console.error('[MESACHEF] La comida no se ha devuelto al bono:', err);
+        warnMesachef(`La comida está anulada en MesaChef, pero no se ha podido devolver al bono. Anúlala también desde la ficha del bono: ${detail}.`);
+    }
+}
+
 /**
  * Cancels a spa reservation in Mesachef if it exists.
  * Devuelve { pending, found }: si algo no ha llegado (ya avisado) y cuántas mesas se han encontrado.
@@ -2756,6 +2806,7 @@ window.cancelReservationInMesachef = async function (id, extraCodes = [], contex
                 try {
                     await mesachefDb.collection("reservas_restaurante").doc(matched.id).update(updatePayload);
                     console.log(`[MESACHEF SYNC] Cancelled reservation in Mesachef prod: ${matched.id}`);
+                    if (window.VoucherSafe) await releaseVoucherMeal(matched.id, context.detail || mesachefDetail(context.nombre, context.fecha, context.hora));
                 } catch (prodErr) {
                     console.warn(`[MESACHEF SYNC] Could not cancel ${matched.id} in Mesachef prod:`, prodErr);
                     pending = true;

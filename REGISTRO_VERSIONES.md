@@ -8,7 +8,7 @@ Este documento mantiene el **control de versión única y global** para todo el 
 
 | Parámetro | Valor Actual |
 | :--- | :--- |
-| **Versión Global del Sistema** | **`v2.4.14`** |
+| **Versión Global del Sistema** | **`v2.4.15`** |
 | **Fecha de Última Actualización** | **01/01/2027** |
 | **Estado General** | Operativo en Producción |
 
@@ -47,6 +47,11 @@ Cualquier cambio en los siguientes módulos impacta en la versión global:
 ---
 
 ## 📝 Historial Unificado de Versiones
+
+### [v2.4.15] - 01/01/2027
+- **Tipo:** PATCH
+- **Archivos:** `.firebase/hosting..cache`, `js/app-core.js`, `js/asistente.js`, `js/bono-sessions-helper.js`, `js/bonos.js`, `reservas-salas.html`, `reservas-spa.html`, `reservas.html`, `scripts/test-data-loss.js`
+- **Descripción:** Las personas salen de lo que pagó el bono, anular el spa no pierde la comida y el bono anulado queda cerrado
 
 ### [v2.4.14] - 01/01/2027
 - **Tipo:** PATCH

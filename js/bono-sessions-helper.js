@@ -43,6 +43,47 @@
         return 1;
     }
 
+    const priceOf = v => parseFloat(v && (v.importe || v.precio || v.price)) || 0;
+
+    /** Hay productos con el mismo nombre y distinto precio (1 o 2 personas, 30 o 60 minutos): decide lo cobrado. */
+    function pickByPrice(products, price) {
+        return (price > 0 && products.find(p => Math.abs(priceOf(p) - price) < 0.01)) || products[0] || null;
+    }
+
+    const plainName = s => normalizeText(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const COUPLE_RE = /\bpara dos\b|\bparejas?\b|\b(2|dos) personas\b/;
+    const familyName = s => plainName(s).replace(/\ben pareja\b|\bindividual\b|\b(1|2|una|dos)? ?personas?\b|[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+    /**
+     * Personas que ha pagado el bono, según su nombre y su precio en el catálogo. 0 si no se puede saber
+     * (o si es de varias sesiones, que el cliente reparte como quiere).
+     */
+    function getSoldPax(voucher, catalogProducts = []) {
+        if (!voucher) return 0;
+        const name = plainName(voucher.producto);
+        if (!name || /\bbono\b|\bsesiones\b|monedero/.test(name)) return 0;
+        if (COUPLE_RE.test(name)) return 2;
+        const units = name.match(/\((\d)\)/);
+        if (units && +units[1] > 0) return +units[1];
+        if (/\bindividual\b|\b(1|una) persona\b/.test(name)) return 1;
+
+        const price = priceOf(voucher);
+        if (!price) return 0;
+        const catalog = (catalogProducts || []).filter(p => p && p.active !== false);
+        const family = familyName(name);
+        const match = catalog.find(p => familyName(p.nombre) === family && Math.abs(priceOf(p) - price) < 0.01
+            && (parseInt(p.sesiones, 10) || 1) === 1);
+        if (match) return parseInt(match.pax, 10) || 0;
+
+        // El circuito se vende por persona: 50 € son dos
+        if (/^circuito spa( circuito spa)?$/.test(family)) {
+            const unit = priceOf(catalog.find(p => familyName(p.nombre) === 'circuito spa' && (parseInt(p.sesiones, 10) || 1) === 1));
+            const people = unit ? price / unit : 0;
+            if (Number.isInteger(people) && people <= 8) return people;
+        }
+        return 0;
+    }
+
     function findCatalogMatchForSessionDetection(voucher, catalogProducts = []) {
         if (!voucher || !Array.isArray(catalogProducts) || catalogProducts.length === 0) return null;
 
@@ -72,7 +113,7 @@
         const lower = normalizeText(voucher.producto || voucher.nombre || voucher.name || '');
         if (!lower) return null;
 
-        const exact = catalogProducts.find(p => p && normalizeText(p.nombre || p.name) === lower);
+        const exact = pickByPrice(catalogProducts.filter(p => p && normalizeText(p.nombre || p.name) === lower), priceOf(voucher));
         if (exact) return exact;
 
         const textMentionsMulti = /(bono|sesiones|b5|b10|\d+\s*\+\s*\d+|\d+\s*x\s+)/i.test(lower);
@@ -531,6 +572,8 @@
         isComplementVoucherItem,
         getReservationConsumedSessions,
         findCatalogMatchForSessionDetection,
+        pickByPrice,
+        getSoldPax,
         calculateItemSessions,
         sumReservableItemSessions,
         bookableTotal,

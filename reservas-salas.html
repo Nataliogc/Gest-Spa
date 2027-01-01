@@ -500,7 +500,7 @@
         <!-- LEFT: Cumbria Logo -->
         <div style="display: flex; align-items: center; gap: 15px;">
             <img src="logo-spa.jpg" alt="Cumbria Bienestar" style="height: 65px; width: auto; object-fit: contain;">
-            <span class="global-version-badge" title="Gest-Spa / Zenith Manager v2.4.14 (01/01/2027)">v2.4.14</span>
+            <span class="global-version-badge" title="Gest-Spa / Zenith Manager v2.4.15 (01/01/2027)">v2.4.15</span>
         </div>
 
         <ul class="nav-links" style="flex:1;">
@@ -1402,10 +1402,10 @@
 
     <!-- Dexie loaded by db-local.js -->
     <!-- <script src="https://unpkg.com/dexie@latest/dist/dexie.js"></script> -->
-    <script src="js/app-core.js?v=2.4.14"></script>
-    <script src="js/bono-sessions-helper.js?v=2.4.12"></script>
+    <script src="js/app-core.js?v=2.4.15"></script>
+    <script src="js/bono-sessions-helper.js?v=2.4.15"></script>
     <script src="js/voucher-safe.js?v=2.4.12"></script>
-    <script src="js/asistente.js?v=2.4.14" data-guia="reservas" data-alert="1"></script>
+    <script src="js/asistente.js?v=2.4.15" data-guia="reservas" data-alert="1"></script>
     <script src="js/puesto.js?v=2.4.11"></script>
     <script src="js/monedero-helper.js?v=2.4.6"></script>
     <script src="js/payment-safe.js?v=2.4.6"></script>
@@ -6922,25 +6922,21 @@
             // =============================================
 
             // Standard single reservation cancellation
-            let mesachefCancelHtml = '';
-            if (window.getActiveMesachefReservationsForRes) {
-                const mc = await window.getActiveMesachefReservationsForRes(id, resData);
-                if (mc.activeDocs.length > 0) {
-                    mesachefCancelHtml = `<div style="margin-top:10px; padding:8px 10px; border-radius:6px; background:#fef3c7; border:1px solid #fcd34d; color:#92400e; font-size:0.85rem;"><strong>⚠️ También se anulará la reserva en Mesachef:</strong><br>${mc.summary || 'Reserva activa vinculada'}</div>`;
-                }
-            }
+            const meal = await window.getMealCancelOptions(id, resData);
             const result = await Swal.fire({
                 title: '¿Anular Reserva?',
-                html: `La reserva pasará a estado Anulada pero no se borrará del historial.${mesachefCancelHtml}`,
+                html: `La reserva pasará a estado Anulada pero no se borrará del historial.${meal.html}`,
                 icon: 'warning',
                 showCancelButton: true,
                 confirmButtonColor: '#ef4444',
                 cancelButtonColor: '#64748b',
                 confirmButtonText: 'Sí, anular reserva',
-                cancelButtonText: 'No, mantener'
+                cancelButtonText: 'No, mantener',
+                ...meal.buttons
             });
 
-            if (!result.isConfirmed) return;
+            if (!result.isConfirmed && !result.isDenied) return;
+            const keepMeal = result.isDenied; // solo el spa: la comida sigue en pie
 
             try {
                 // Solo quien cambia el estado devuelve el bono (evita devolverlo dos veces desde dos puestos)
@@ -6963,7 +6959,7 @@
                 }
 
                 // Sync status change to Mesachef
-                if (window.syncReservationToMesachef) {
+                if (window.syncReservationToMesachef && !keepMeal) {
                     await window.syncReservationToMesachef(id, { ...resData, status: 'anulada' });
                 }
 

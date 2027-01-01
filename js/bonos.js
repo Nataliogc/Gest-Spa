@@ -794,10 +794,10 @@ function findCatalogProduct(voucher) {
     if (!simplifiedVoucher) return null;
 
     // Intento con nombres simplificados (Para ignorar emojis y etiquetas)
-    let match = state.catalogProducts.find(p => {
+    let match = window.BonoSessionsHelper.pickByPrice(state.catalogProducts.filter(p => {
         const simplifiedCatalog = simplifyNameForMatching(p.nombre);
         return simplifiedCatalog === simplifiedVoucher;
-    });
+    }), voucherPrice);
     if (match) return match;
 
     // Fallback a match por nombre exacto original
@@ -1211,7 +1211,8 @@ async function goToReservation(client, service, code, space, pax, skipPaymentChe
 
     let url;
     if (isSpaCircuit) {
-        url = `reservas-spa.html?action=new&client=${encodeURIComponent(client)}&service=${encodeURIComponent(service)}&voucher=${encodeURIComponent(code)}&pax=${encodeURIComponent(pax || 1)}&embedded=1`;
+        const soldPax = getSoldPaxForBooking(code, pax);
+        url = `reservas-spa.html?action=new&client=${encodeURIComponent(client)}&service=${encodeURIComponent(service)}&voucher=${encodeURIComponent(code)}&pax=${encodeURIComponent(pax || 1)}&sold_pax=${soldPax}&embedded=1`;
     } else {
         // Módulo de Ocupación para ver disponibilidad y sala
         url = `agenda-salas.html?action=new&client=${encodeURIComponent(client)}&service=${encodeURIComponent(service)}&voucher=${encodeURIComponent(code)}&space=${encodeURIComponent(space || type)}&pax=${encodeURIComponent(pax || 1)}&embedded=1`;
@@ -1234,6 +1235,18 @@ async function goToReservation(client, service, code, space, pax, skipPaymentChe
     // Fallback: Reutilizar ventana única nombrada para no generar ventanas duplicadas
     const win = window.open(url, 'GestSpa_VentanaReservas');
     if (win) win.focus();
+}
+
+/** Personas pagadas, para proponerlas en la reserva del spa. 0 = no se sabe y lo decide recepción. */
+function getSoldPaxForBooking(code, itemPax) {
+    // Algunos bonos no llevan su código dentro: la ficha abierta sí lo sabe
+    const v = document.getElementById('vm-code')?.value === code ? state.openVoucher
+        : state.bonos.find(b => b.bono === code || b.codigo === code);
+    if (!v) return 0;
+    const sold = window.BonoSessionsHelper.getSoldPax(v, state.catalogProducts);
+    // En la venta de recepción las personas se eligen al vender; en el resto el 1 puede ser un valor por defecto
+    const singleSession = (parseInt(v.sesiones_totales, 10) || 1) <= (v.items_desglosados || []).length;
+    return sold || (v.origen === 'local' && !isExcLocVoucher(code) && !isMonederoVoucher(v) && singleSession ? parseInt(itemPax, 10) || 0 : 0);
 }
 
 window.goToPackReservation = async function (encodedClient, encodedPackName, encodedCode, pax = 1) {
@@ -1271,7 +1284,7 @@ window.goToPackReservation = async function (encodedClient, encodedPackName, enc
 
     const allSpaOnly = reservableSpaces.length > 0 && reservableSpaces.every(sp => sp === 'spa');
     const url = allSpaOnly
-        ? `reservas-spa.html?action=new&client=${encodeURIComponent(client)}&service=${encodeURIComponent(packName)}&voucher=${encodeURIComponent(code)}&pax=${encodeURIComponent(pax || 1)}&is_pack=1&embedded=1`
+        ? `reservas-spa.html?action=new&client=${encodeURIComponent(client)}&service=${encodeURIComponent(packName)}&voucher=${encodeURIComponent(code)}&pax=${encodeURIComponent(pax || 1)}&sold_pax=${getSoldPaxForBooking(code, pax)}&is_pack=1&embedded=1`
         : `agenda-salas.html?action=new&client=${encodeURIComponent(client)}&service=${encodeURIComponent(packName)}&voucher=${encodeURIComponent(code)}&pax=${encodeURIComponent(pax || 1)}&is_pack=1&embedded=1`;
 
     if (typeof openReservationDrawer === 'function') {
@@ -4195,7 +4208,7 @@ async function openVoucherManagement(code) {
         }
 
         const isClosed = isClosedSale(v);
-        const isEditable = !isClosed && (v.origen === 'local' || (v.bono && v.bono.includes('exc.Loc')));
+        const isEditable = !isClosed && !isAnnulled(v) && (v.origen === 'local' || (v.bono && v.bono.includes('exc.Loc')));
         const isPack = state.editingVoucherItems.some(i => i.parent_pack);
         const complementRegexHeader = /(botella|cava|vino|champagne|champán|ramo|flores|fruta|bombones|chocolate|detalle|benjamín|benjamin|regalo|extra|accesorio|toalla|albornoz|amenities|spa kit)/i;
         const pendingPackItems = state.editingVoucherItems.filter(it => {
@@ -4769,7 +4782,7 @@ async function openVoucherManagement(code) {
         const searchVal = document.getElementById("vm-catalog-search").value;
         if (!searchVal) return;
 
-        const product = state.catalogProducts.find(p => p.nombre === searchVal);
+        const product = window.BonoSessionsHelper.pickByPrice(state.catalogProducts.filter(p => p.nombre === searchVal), parseFloat(v.importe || v.precio) || 0);
         if (product) {
             // Reemplazar o añadir items según el producto del catálogo
             const fakeVoucher = { ...v, producto: product.nombre, product_id: product.id };
@@ -4836,6 +4849,7 @@ async function openVoucherManagement(code) {
             : detectedServices.reduce((sum, s) => sum + (s.sessions || s.sesiones || 1), 0);
         suggestedPax = detectedServices[0].pax || 1;
     }
+    const soldPax = window.BonoSessionsHelper.getSoldPax(v, state.catalogProducts);
 
     let sessionsTotales = v.sesiones_totales || v.sesiones_total;
     const prodNameLower = (v.producto || '').toLowerCase();
@@ -4903,6 +4917,7 @@ async function openVoucherManagement(code) {
     if ((!paxPorSesion || paxPorSesion === 1) && suggestedPax > 1) {
         paxPorSesion = suggestedPax;
     }
+    if (soldPax) paxPorSesion = soldPax;
     document.getElementById("vm-pax-sesion").value = paxPorSesion || suggestedPax || 1;
     document.getElementById("vm-notas").value = v.notas_internas || '';
     document.getElementById("vm-notas").placeholder = "Notas internas visible solo para staff...";
@@ -5313,24 +5328,26 @@ const isSameItem = (a, b) => (a.itemId && b.itemId)
     ? a.itemId === b.itemId
     : String(a.name || '').toLowerCase().replace(/\s+/g, ' ').trim() === String(b.name || '').toLowerCase().replace(/\s+/g, ' ').trim();
 /** Venta de recepción ya cobrada: no se añaden, cambian ni quitan servicios. */
+const isAnnulled = v => String(v?.estado || '').toLowerCase() === 'anulado';
 const isClosedSale = v => v?.origen === 'local' && !isExcLocVoucher(v) && !isMonederoVoucher(v)
     && (String(v.estado_pago || '').toLowerCase() === 'pagado' || (parseFloat(v.importe_pagado) || 0) > 0);
 
 function lockClosedSaleInputs(v) {
-    const closed = isClosedSale(v);
+    const closed = isClosedSale(v) || isAnnulled(v);
     const sessions = document.getElementById('vm-sesiones-total');
     const pax = document.getElementById('vm-pax-sesion');
     sessions.readOnly = closed;
     if (closed) pax.readOnly = true; // el resto lo decide el catálogo
     [sessions, ...(closed ? [pax] : [])].forEach(el => {
         el.style.backgroundColor = closed ? '#e2e8f0' : '';
-        el.title = closed ? 'Bono cobrado: no se cambia' : '';
+        el.title = isAnnulled(v) ? 'Bono anulado: no se cambia' : (closed ? 'Bono cobrado: no se cambia' : '');
     });
 }
 
 /** Motivo por el que no se puede quitar ese servicio, o ''. */
 function getItemRemovalProblem(v, idx) {
     const item = state.editingVoucherItems[idx];
+    if (isAnnulled(v)) return 'El bono está anulado: sus servicios ya no se cambian.';
     if (!item || isExcLocVoucher(v)) return '';
     if (itemUsedOf(item) > 0) return 'Este servicio ya está usado o reservado: no se puede quitar del bono.';
     return isClosedSale(v) ? 'Este servicio está pagado: no se puede quitar del bono.' : '';
@@ -6250,7 +6267,7 @@ async function cancelRestaurantFromVoucher(id) {
         title: '<i class="fas fa-ban"></i> Anular la cita del restaurante',
         headerBg: '#b91c1c',
         bodyHtml: `<p style="margin:0 0 10px 0;"><b>${detail}</b></p>
-            <p style="margin:0; color:#475569;">Se anula la mesa y el bono recupera el servicio. Si has cambiado algo en la ficha, guárdalo antes.</p>`,
+            <p style="margin:0; color:#475569;">Se anula la comida en MesaChef y el bono recupera el servicio. Si has cambiado algo en la ficha, guárdalo antes.</p>`,
         confirmText: 'Anular la cita',
         confirmBg: '#b91c1c'
     });
@@ -9160,13 +9177,15 @@ window.recalculateVoucherFromCatalog = async function () {
 
     if (!code) return;
     // Recalcular cambia precio y servicios, y pone a cero lo usado
+    if (isAnnulled(state.openVoucher)) return showToast('⚠️ No se puede recalcular: el bono está anulado.', 'warning');
     if (isClosedSale(state.openVoucher)) return showToast('⚠️ No se puede recalcular: el bono ya está cobrado.', 'warning');
     if (state.editingVoucherItems.some(it => itemUsedOf(it) > 0)) return showToast('⚠️ No se puede recalcular: el bono tiene servicios usados o reservados.', 'warning');
     if (!productName) return showToast("No se detectó el producto para recalcular", "warning");
 
     try {
         // 1. Buscar en el catálogo
-        const product = state.catalogProducts.find(p => p.nombre === productName);
+        const product = window.BonoSessionsHelper.pickByPrice(state.catalogProducts.filter(p => p.nombre === productName),
+            parseFloat(state.openVoucher?.importe || state.openVoucher?.precio) || 0);
         if (!product) {
             return showToast("Producto no encontrado en el catálogo para recálculo automático", "error");
         }
@@ -9711,7 +9730,7 @@ function updatePriceBadgeCalculations(v) {
         const paxInput = document.getElementById("vm-pax-sesion");
         if (paxInput) {
             if (isFixedPax) {
-                paxInput.value = catalogPax;
+                paxInput.value = window.BonoSessionsHelper.getSoldPax(v, state.catalogProducts) || catalogPax;
                 paxInput.readOnly = true;
                 paxInput.title = "Pax definido por catálogo (fijo)";
                 paxInput.style.backgroundColor = "#e2e8f0"; // Disabled look
@@ -9719,7 +9738,7 @@ function updatePriceBadgeCalculations(v) {
                 paxInput.readOnly = false;
                 paxInput.title = "";
                 paxInput.style.backgroundColor = "";
-                if (isClosedSale(v)) lockClosedSaleInputs(v);
+                if (isClosedSale(v) || isAnnulled(v)) lockClosedSaleInputs(v);
             }
         }
 
@@ -9862,7 +9881,7 @@ function updatePriceBadgeCalculations(v) {
 
     if (recalculateBtn) {
         // "Recalcular" solo para ventas locales con discrepancias
-        recalculateBtn.style.display = (isLocal && !isGreen && !isClosedSale(v)) ? "block" : "none";
+        recalculateBtn.style.display = (isLocal && !isGreen && !isClosedSale(v) && !isAnnulled(v)) ? "block" : "none";
     }
 
     if (resyncBtn) {

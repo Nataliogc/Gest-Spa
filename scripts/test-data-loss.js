@@ -185,6 +185,44 @@ const test = async (name, fn) => {
         await assert.rejects(w.VoucherSafe.cancelRestaurantBooking(db, 'R3'), /No se encuentra/);
         assert.equal(data.reservas_restaurante.R3.status, 'confirmada');
     });
+    await test('anular spa y comida: la comida anulada en MesaChef vuelve al bono, solo la suya', async () => {
+        const data = {
+            reservas_restaurante: {
+                R1: { bono: 'B1', origen: 'bono', external_id: 'M1', status: 'confirmada' },
+                R2: { bono: 'B1', origen: 'bono', external_id: 'M2', status: 'confirmada' }
+            },
+            spa_vouchers: { B1: { sesiones_totales: 2, sesiones_usadas: 2, estado: 'completed', items_desglosados: [
+                { name: 'Menú', sessions: 2, used: 2, validations: [{ external_id: 'M1' }, { external_id: 'M2' }] }] } }
+        };
+        const run = async (ok, docs) => {
+            const w = makeWindow(makeDb(data));
+            w.parent = w;
+            w.spaAviso = () => {};
+            w.ensureMesachefAuth = async () => true;
+            w.getMesachefFirestore = () => ({ collection: () => ({ doc: () => ({ update: async () => { if (!ok) throw new Error('sin red'); } }) }) });
+            w.findMesachefReservations = async () => docs;
+            const payload = { origen: 'bono', bono: 'B1', fecha: '2099-01-13', servicio: 'Circuito spa' };
+            await w.syncReservationToMesachef('r1', { ...payload, status: 'anulada' });
+            return w.getMealCancelOptions('r1', payload);
+        };
+        await run(false, [{ id: 'M1', estado: 'confirmada' }]);
+        assert.equal(data.spa_vouchers.B1.sesiones_usadas, 2); // MesaChef no la anuló: el bono no cambia
+        const options = await run(true, [{ id: 'M1', estado: 'confirmada' }]);
+        await run(true, [{ id: 'M1', estado: 'confirmada' }]); // repetir no devuelve dos veces
+        const b = data.spa_vouchers.B1;
+        assert.deepEqual([b.sesiones_usadas, b.items_desglosados[0].used, data.reservas_restaurante.R1.status, data.reservas_restaurante.R2.status], [1, 1, 'anulada', 'confirmada']);
+        assert.equal(options.buttons.denyButtonText, 'Solo el spa');
+    });
+    await test('personas pagadas: salen del nombre y del precio del catálogo', async () => {
+        const { getSoldPax, findCatalogMatchForSessionDetection: find } = require('../js/bono-sessions-helper.js');
+        const catalog = [['a', 'SPA y Sabores', 2, 90], ['b', 'SPA y Sabores', 1, 45], ['c', 'Experiencia SPA en pareja', 2, 100], ['d', 'Experiencia SPA', 1, 50],
+            ['e', 'Relax Oriental ', 2, 90], ['f', 'Relax Oriental - 👤 persona', 1, 50], ['g', 'Circuito SPA ', 1, 25]].map(([id, nombre, pax, precio]) => ({ id, nombre, pax, precio, sesiones: 1 }));
+        for (const [producto, importe, pax] of [['SPA y Sabores', 45, 1], ['SPA y Sabores', 90, 2], ['SPA y Sabores', 30, 0], ['Experiencia SPA', 50, 1], ['Experiencia SPA', 100, 2],
+            ['Relax Oriental', 50, 1], ['Relax Oriental', 90, 2], ['Circuito SPA', 25, 1], ['Circuito SPA - Circuito Spa', 50, 2], ['CIRCUITO SPA(2)', 0, 2],
+            ['CUENTO PARA DOS(1)', 0, 2], ['Bono 5 sesiones Spa', 110, 0], ['', 45, 0]]) assert.equal(getSoldPax({ producto, importe }, catalog), pax, `${producto} ${importe}`);
+        assert.equal(find({ producto: 'SPA y Sabores', importe: 45 }, catalog).id, 'b');
+        assert.equal(find({ producto: 'SPA y Sabores' }, catalog).id, 'a');
+    });
     // MesaChef: lo que no llega se avisa; una reserva normal del spa no molesta
     const mesachef = async (ok, action, opts) => {
         const w = makeWindow(makeDb({ reservas_restaurante: {} }, opts));

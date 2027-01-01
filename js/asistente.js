@@ -15,6 +15,8 @@
 
     // Primer texto que coincide: qué significa y qué hacer
     const HELP = [
+        [/este bono es para .* estás reservando para/i, 'Comprueba con el cliente cuántos vienen. Si solo usa el bono, pon las personas que pagó. Para los demás, haz otra reserva y cóbrala.'],
+        [/no se ha podido devolver al bono/i, 'Abre la ficha del bono, busca la cita del restaurante en el historial y pulsa «Anular». Si no te deja, avisa a la persona responsable.'],
         [/reservada la comida/i, 'Abre MesaChef y busca al cliente. Si no tiene la comida reservada, pregúntale qué día y a qué hora quiere comer y apúntala. Si MesaChef no abre, llama al restaurante.'],
         [/reservar la comida del bono/i, 'Pregunta al cliente qué día y a qué hora quiere comer. Después, en la ficha de este bono, pulsa «Reservar» en el menú.'],
         [/apuntar en mesachef la comida del bono/i, 'Pregunta al cliente qué día y a qué hora quiere comer, y apúntalo en MesaChef con el número de este bono.'],
