@@ -487,7 +487,7 @@
     <div class="sidebar">
         <div style="display: flex; align-items: center; gap: 15px;">
             <img src="logo-spa.jpg" alt="Cumbria Bienestar" style="height: 65px; width: auto; object-fit: contain;">
-            <span class="global-version-badge" title="Gest-Spa / Zenith Manager v2.4.6 (01/01/2027)">v2.4.6</span>
+            <span class="global-version-badge" title="Gest-Spa / Zenith Manager v2.4.7 (01/01/2027)">v2.4.7</span>
         </div>
 
         <ul class="nav-links" style="flex:1;">
@@ -619,11 +619,12 @@
     <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
 
     <script src="firebase-config.js"></script>
-    <script src="js/app-core.js?v=2.4.6"></script>
+    <script src="js/app-core.js?v=2.4.7"></script>
     <script src="reservas-staff.js?v=2.4.6"></script>
     <script src="js/payment-safe.js?v=2.4.6"></script>
+    <script src="js/booking-safe.js?v=2.4.7"></script>
     <script src="js/bono-sessions-helper.js?v=2.4.6"></script>
-    <script src="js/voucher-safe.js?v=2.4.6"></script>
+    <script src="js/voucher-safe.js?v=2.4.7"></script>
     <script src="js/asistente.js?v=2.4.6" data-guia="planning"></script>
     <script src="js/monedero-helper.js?v=2.4.6"></script>
 
@@ -1612,12 +1613,38 @@
             // If creating, set status
             if (!currentEditingId) payload.status = 'confirmada';
 
+            // Sala libre: se pregunta al servidor, no a lo que hay en pantalla
+            let findSaveConflict = null;
+            if (window.BookingSafe.PRIVATE_ROOMS.includes(room)) {
+                let taken;
+                try {
+                    taken = window.BookingSafe.overlap(await window.BookingSafe.dayBookings(db, room, dateVal), { hora: time, duracion: payload.duracion, exclude: window.currentEditingId });
+                } catch (e) {
+                    Swal.fire('Error', e.message, 'error');
+                    return;
+                }
+                if (taken) {
+                    const go = await Swal.fire({
+                        title: 'Sala ocupada',
+                        text: `Esa sala ya tiene a ${taken.nombre || taken.cliente || 'otro cliente'} a las ${taken.hora}. ¿Guardar de todas formas?`,
+                        icon: 'warning',
+                        showCancelButton: true,
+                        confirmButtonText: 'Guardar de todas formas',
+                        cancelButtonText: 'Cancelar y revisar'
+                    });
+                    if (!go.isConfirmed) return;
+                } else {
+                    findSaveConflict = (bookings, ownId) => window.BookingSafe.overlap(bookings, { hora: time, duracion: payload.duracion, exclude: ownId });
+                }
+            }
+
+            let prevBooking = null, monFields = null, saved = false;
             try {
                 // Esta ficha no muestra el código del bono: se usa el que ya tenga la reserva
-                const prevBooking = (window.currentEditingId && window.currentBookingData)
+                prevBooking = (window.currentEditingId && window.currentBookingData)
                     ? { ...window.currentBookingData, id: window.currentEditingId } : null;
                 const nextBooking = prevBooking && { ...payload, bono: prevBooking.bono || '', status: prevBooking.status };
-                if (prevBooking) Object.assign(payload, await settleBookingMonedero(prevBooking, nextBooking, room));
+                if (prevBooking) Object.assign(payload, monFields = await settleBookingMonedero(prevBooking, nextBooking, room));
 
                 if (window.currentEditingId && window.currentEditingCollection) {
                     // Update
@@ -1631,14 +1658,16 @@
                         window.currentEditingCollection = room;
                     } else {
                         // Standard update
-                        await db.collection(room).doc(window.currentEditingId).update(payload);
+                        await window.BookingSafe.update(db, room, window.currentEditingId, payload);
                     }
+                    saved = true;
                     Swal.fire('Guardado', 'Reserva actualizada', 'success');
                 } else {
                     // Create
                     payload.status = 'confirmada';
                     payload.created_at = new Date();
-                    const newDoc = await db.collection(room).add(payload);
+                    const newDoc = await window.BookingSafe.create(db, room, payload, findSaveConflict);
+                    saved = true;
                     window.currentEditingId = newDoc.id;
                     window.currentEditingCollection = room;
                     payload.id = newDoc.id;
@@ -1661,6 +1690,7 @@
 
             } catch (e) {
                 console.error("Error al guardar reserva:", e);
+                if (!saved && monFields) await window.VoucherSafe.undoMonedero({ db, prev: prevBooking, payload: { ...payload, bono: prevBooking.bono || '' }, id: window.currentEditingId, collection: room });
                 Swal.fire('Error', 'No se pudo guardar: ' + (e.message || e), 'error');
             }
         }

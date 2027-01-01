@@ -499,7 +499,7 @@
         <!-- LEFT: Cumbria Logo -->
         <div style="display: flex; align-items: center; gap: 15px;">
             <img src="logo-spa.jpg" alt="Cumbria Bienestar" style="height: 65px; width: auto; object-fit: contain;">
-            <span class="global-version-badge" title="Gest-Spa / Zenith Manager v2.4.6 (01/01/2027)">v2.4.6</span>
+            <span class="global-version-badge" title="Gest-Spa / Zenith Manager v2.4.7 (01/01/2027)">v2.4.7</span>
         </div>
 
         <ul class="nav-links" style="flex:1;">
@@ -1375,12 +1375,13 @@
 
     <!-- Dexie loaded by db-local.js -->
     <!-- <script src="https://unpkg.com/dexie@latest/dist/dexie.js"></script> -->
-    <script src="js/app-core.js?v=2.4.6"></script>
+    <script src="js/app-core.js?v=2.4.7"></script>
     <script src="js/bono-sessions-helper.js?v=2.3.99"></script>
-    <script src="js/voucher-safe.js?v=2.4.6"></script>
+    <script src="js/voucher-safe.js?v=2.4.7"></script>
     <script src="js/asistente.js?v=2.4.6" data-guia="reservas" data-alert="1"></script>
     <script src="js/monedero-helper.js?v=2.4.6"></script>
     <script src="js/payment-safe.js?v=2.4.6"></script>
+    <script src="js/booking-safe.js?v=2.4.7"></script>
     <script src="js/spa-packs-registry.js?v=2.3.102"></script>
     <script src="js/service-catalog.js?v=1"></script>
     <script src="js/service-pricing.js?v=2.3.98"></script>
@@ -3753,7 +3754,7 @@
             const activeRoomCode = (currentRoomSel && currentRoomSel.value) ? currentRoomSel.value.toLowerCase() : (currentModule?.code || '');
 
             displayItems.forEach((item, index) => {
-                let assignedSpace = (item.espacio || 'spa').toLowerCase();
+                let assignedSpace = BookingSafe.packSpace(item.espacio || 'spa', activeRoomCode);
 
                 // Si el tratamiento es de sala múltiple (panacea/vip/suite) y el operador está en una de ellas,
                 // adaptar visualmente la sala preferente
@@ -3781,7 +3782,9 @@
                     if (matchedSib) {
                         if (matchedSib.hora) suggestedTime = String(matchedSib.hora).replace(/h$/i, '').trim();
                         if (matchedSib.fecha) itemDate = matchedSib.fecha;
-                        if (matchedSib.sala && assignedSpace !== 'spa') assignedSpace = String(matchedSib.sala).toLowerCase();
+                        if (matchedSib.sala && assignedSpace !== 'spa') {
+                            assignedSpace = BookingSafe.packSpace(matchedSib.sala, String(matchedSib._collection || '').replace(/^reservas_/, ''));
+                        }
                         isItemActive = matchedSib.status !== 'anulada';
                         existingDocId = matchedSib.id;
                         existingCollection = matchedSib._collection || getCollectionForSpace(assignedSpace);
@@ -3902,7 +3905,7 @@
             if (spaceNorm === 'peluqueria') return "reservas_peluqueria";
 
             // Generic Cabina or specific Cabina mapping fallback
-            if (spaceNorm === 'cabina') return "reservas_cabina1";
+            if (spaceNorm === 'cabina' || spaceNorm === 'cabinas') return "reservas_cabina1";
             if (spaceNorm.startsWith('cabina')) return `reservas_${spaceNorm}`;
 
             return "reservas_spa"; // Fallback only for Spa Circuit
@@ -3996,6 +3999,7 @@
                 ]);
 
                 if (currentLoadId !== loadReservasInstance) return;
+                BookingSafe.warnIfOffline(daySnapshot);
 
                 // RE-FORCE SLOT VISIBILITY
                 if (slotsCont) {
@@ -5527,6 +5531,15 @@
             if (!confirm("¿Deseas REACTIVAR esta reserva? Pasará a estado Confirmada.")) return;
 
             try {
+                // 0. El hueco puede haberse dado a otro cliente mientras estaba anulada
+                const reactColl = resData._collection || resData.collection;
+                const reactModule = Object.values(window.MODULES).find(m => m.collection === reactColl) || currentModule;
+                const taken = (reactModule.isPrivate || reactModule.code === 'spa')
+                    ? await checkRoomAvailability(resData.fecha, resData.hora, parseInt(resData.duracion) || 60, id, reactModule) : null;
+                if (taken && !confirm(taken.max
+                    ? `El aforo de las ${resData.hora} quedaría en ${taken.now} de ${taken.max}. ¿Reactivar de todos modos?`
+                    : `Ese hueco ya lo ocupa ${taken.nombre || 'otro cliente'} (${taken.hora}). ¿Reactivar de todos modos?`)) return;
+
                 // 1. Bono Check Logic
                 if (resData.origen === 'bono' && resData.bono) {
                     const vDoc = await db.collection("spa_vouchers").doc(resData.bono).get();
@@ -5650,6 +5663,7 @@
 
         async function handleFormSubmit(isForced = false) {
             if (isSavingReservation) return;
+            isSavingReservation = true; // desde el primer momento: una doble pulsación no guarda dos veces
 
             const btn = document.getElementById("btn-save-booking");
             const btnForce = document.getElementById("btn-force-booking"); // New button
@@ -5869,10 +5883,19 @@
                 if (!date || !time) throw new Error("Faltan datos de fecha u hora.");
 
                 // 3. VALIDACIÓNES AVANZADAS (AVAILABILITY)
-                if (!isAgendaLess && !isForced) {
+                const targetRoom = (window.MODULES && window.MODULES[document.getElementById("res-sala")?.value]) || currentModule;
+                const checkConflicts = !isAgendaLess && !isForced;
+                const findSaveConflict = (checkConflicts && targetRoom.code === 'spa')
+                    ? (bookings, ownId) => roomConflict(bookings, time, duration, ownId, targetRoom) : null;
+                if (checkConflicts) {
                     // Check Sala
                     let conflictMsg = null;
-                    const collision = await checkRoomAvailability(date, time, duration, id);
+                    const cleaning = parseInt(spaConfig.cleaningTime) || 0;
+                    const packItems = window._packItems || [];
+                    const ownIds = [id, ...packItems.map(it => it.existingDocId)].filter(Boolean);
+                    const phases = BookingSafe.phasesToCheck(packItems, id ? window._editingPackSiblings : null);
+                    const collision = await checkRoomAvailability(date, time, duration, ownIds, targetRoom)
+                        || await BookingSafe.packConflict(db, phases, { fecha: date, hora: time, cleaning, exclude: ownIds });
                     if (collision) {
                         if (collision.nombre === "Aforo Máximo Superado") {
                             conflictMsg = `Aforo Completo (${collision.now}/${collision.max})`;
@@ -5885,7 +5908,7 @@
                     if (conflictMsg) {
                         // SOFT BLOCK for everyone - User Requested: "Meter con aviso y bajo responsabilidad"
                         const serviceInfo = getSelectedServiceInfo();
-                        revealConflictWarning(conflictMsg, date, time, duration, currentModule.code, serviceInfo);
+                        revealConflictWarning(conflictMsg, date, time, duration, targetRoom.code, serviceInfo);
 
                         isSavingReservation = false;
                         btn.disabled = false;
@@ -6202,6 +6225,7 @@
                             if (packMon) Object.assign(parentData, packMon);
                             try {
                                 result = await window.createPackReservations(parentData, activeItems);
+                                if (checkConflicts) await BookingSafe.checkNewPack(db, result, activeItems, { fecha: date, hora: time, cleaning: parseInt(spaConfig.cleaningTime) || 0 });
                             } catch (createErr) {
                                 // El pack no se ha creado: se devuelve lo descontado del monedero
                                 if (packMon) await window.VoucherSafe.settleMonedero({ db, prev: parentData, next: { ...parentData, origen: '', bono: '' }, id: parentData.res_id });
@@ -6257,14 +6281,10 @@
                     }
                 }
 
-                // Local DB
-                if (window.apiLocal) {
-                    await apiLocal.saveReserva({ ...payload, id: id, syncStatus: 'pending' });
-                }
-
                 // Remote DB
-                const isNewReservation = !(id && id.length > 10);
+                const isNewReservation = !isEditingExistingRes;
                 let savedId = id;
+                let remoteSaved = false;
                 try {
                     if (!isNewReservation) {
                         // Check for Collection Move (Room Change)
@@ -6274,19 +6294,23 @@
                             await window.PaymentSafe.moveReservation(db, originalColl, targetColl, id, payload);
                         } else {
                             // Standard Update
-                            await db.collection(targetColl).doc(id).update(payload);
+                            await BookingSafe.update(db, targetColl, id, payload);
                         }
                     } else {
-                        const docRef = await db.collection(targetColl).add(payload);
+                        const docRef = await BookingSafe.create(db, targetColl, payload, findSaveConflict);
                         savedId = docRef.id;
                         payload.id = savedId;
                         if (typeof currentData !== 'undefined' && Array.isArray(currentData)) {
                             currentData.push(payload);
                         }
-                        if (window.apiLocal) await apiLocal.markSynced('reservas', payload.res_id, docRef.id);
                     }
+                    remoteSaved = true;
                     if (window.updateGlobalSyncStatus) updateGlobalSyncStatus('synced');
                     showToast("Reserva guardada", "success");
+                    if (window.apiLocal) apiLocal.saveReserva({ ...payload, id: savedId, syncStatus: 'synced' }).catch(e => console.warn("Copia local:", e));
+                    const clash = (!isNewReservation && findSaveConflict)
+                        ? await BookingSafe.clashAfterSave(db, targetColl, date, savedId, findSaveConflict) : null;
+                    if (clash) alert(`La reserva se ha guardado, pero coincide con la de ${clash.nombre || 'otro cliente'} (${clash.hora}). Revisa la agenda.`);
 
                     // Sync reservation details to Mesachef
                     if (window.syncReservationToMesachef) {
@@ -6303,8 +6327,14 @@
                         });
                     }
                 } catch (fsErr) {
-                    console.warn("Offline save:", fsErr);
-                    showToast("Guardado localmente", "info");
+                    if (!remoteSaved) {
+                        // No se ha guardado: se deshace el monedero y la ficha sigue abierta para reintentar
+                        if (monFields) await window.VoucherSafe.undoMonedero({ db, prev: existingResBeforeSave, payload, id, collection: targetColl });
+                        if (fsErr && typeof fsErr === 'object') fsErr.notSaved = true;
+                        throw fsErr;
+                    }
+                    console.warn("Reserva guardada; aviso posterior no completado:", fsErr);
+                    showToast("Reserva guardada, pero no se ha podido completar el aviso a MesaChef", "warning");
                 }
 
                 await window.VoucherSafe.settleSessions({
@@ -6363,13 +6393,12 @@
 
             } catch (err) {
                 console.error("ERROR GUARDANDO:", err);
-                alert("Error crítico: " + err.message);
+                const known = ['offline', 'room-taken', 'not-found'].includes(err.code);
+                alert(known ? err.message : (err.notSaved ? "La reserva NO se ha guardado: " : "Error crítico: ") + err.message);
             } finally {
-                if (!isForced) {
-                    isSavingReservation = false;
-                    btn.disabled = false;
-                    btn.innerHTML = originalText;
-                }
+                isSavingReservation = false;
+                btn.disabled = false;
+                btn.innerHTML = originalText;
             }
         }
 
@@ -6387,34 +6416,25 @@
 
         // Helper simple para colisiones
 
-        async function checkRoomAvailability(date, start, duration, excludeId = null) {
-            // Si la fecha es distinta a la cargada actualmente, necesitamos los datos de esa fecha
-            let bookings;
-            const activeDate = document.getElementById("main-date-picker").value;
-            if (date === activeDate) {
-                // Filter by collection to avoid cross-room collisions in aggregated views
-                bookings = currentData.filter(r => r.collection === currentModule.collection);
-            } else {
-                const snap = await db.collection(currentModule.collection).where("fecha", "==", date).get();
-                bookings = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        // Reserva que choca con ese horario en la sala (o exceso de aforo), a partir de las reservas del día
+        function roomConflict(bookings, start, duration, exclude, room = currentModule) {
+            if (room.viewType === 'timeline') {
+                return BookingSafe.overlap(bookings, { hora: start, duracion: duration, exclude, cleaning: parseInt(spaConfig.cleaningTime) || 0 });
             }
-
-            // Módulo Spa siempre usa Modo Capacity (Aforo)
-            const dayReservations = bookings.filter(r => r.hora === start && r.status !== 'anulada' && r.id !== excludeId);
-            const paxOccupied = dayReservations.reduce((sum, r) => sum + (r.pax || 0), 0);
+            // Modo Capacity
+            const own = [].concat(exclude || []);
+            const paxOccupied = bookings
+                .filter(r => r.hora === start && r.status !== 'anulada' && !own.includes(r.id))
+                .reduce((sum, r) => sum + (parseInt(r.pax) || 0), 0);
             const newPax = parseInt(document.getElementById("res-pax")?.value || 1);
-            const maxCapacity = spaConfig.capacity || currentModule.capacity || 20;
+            const maxCapacity = spaConfig.capacity || room.capacity || 20;
+            if (paxOccupied + newPax <= maxCapacity) return null;
+            return { nombre: "Aforo Máximo Superado", hora: start, duracion: 0, now: paxOccupied + newPax, max: maxCapacity };
+        }
 
-            if (paxOccupied + newPax > maxCapacity) {
-                return {
-                    nombre: "Aforo Máximo Superado",
-                    hora: start,
-                    duracion: 0,
-                    now: paxOccupied + newPax,
-                    max: maxCapacity
-                };
-            }
-            return null;
+        // Siempre con datos del servidor: lo que hay en pantalla puede no incluir lo que acaba de guardar otro puesto
+        async function checkRoomAvailability(date, start, duration, exclude = null, room = currentModule) {
+            return roomConflict(await BookingSafe.dayBookings(db, room.collection, date), start, duration, exclude, room);
         }
 
         // Helper: Extract service information from pack breakdown
@@ -6574,11 +6594,12 @@
         async function findAlternativeSlots(date, requestedTime, duration, spaceCode, requiredTherapists = 1) {
             const activeDate = document.getElementById("main-date-picker").value;
             let bookings; // Module bookings (for room collision)
+            const room = (window.MODULES && window.MODULES[spaceCode]) || currentModule;
 
             if (date === activeDate) {
-                bookings = currentData.filter(r => r.collection === currentModule.collection);
+                bookings = currentData.filter(r => r.collection === room.collection);
             } else {
-                const snap = await db.collection(currentModule.collection).where("fecha", "==", date).get();
+                const snap = await db.collection(room.collection).where("fecha", "==", date).get();
                 bookings = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
             }
 

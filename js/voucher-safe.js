@@ -366,6 +366,18 @@
         return { monedero_descontado: 0, pagado_con_monedero: 0, importe_pendiente: pending, estado_pago: pending > 0 ? 'pendiente' : 'pagado' };
     }
 
+    /** La reserva no se ha llegado a guardar: deja el monedero como estaba antes de settleMonedero. */
+    async function undoMonedero({ db, prev, payload, id, collection }) {
+        if (payload.monedero_descontado === undefined) return;
+        const before = prev && isActive(prev) ? prev : { ...payload, origen: '', bono: '' };
+        try {
+            await settleMonedero({ db, prev: { ...payload, status: payload.status || 'confirmada' }, next: before, id, collection });
+        } catch (err) {
+            console.error('[MONEDERO] No se pudo deshacer el cargo:', err);
+            notify(`La reserva no se ha guardado y no se ha podido devolver el importe al monedero ${payload.bono || ''}. Revísalo en Bonos.`);
+        }
+    }
+
     /** Ajusta las sesiones entre la versión anterior y la nueva de una reserva. newCount = sesiones que debe gastar. */
     async function settleSessions({ prev, next, newCount }) {
         const before = isActive(prev) ? voucherOf(prev) : '';
@@ -422,7 +434,7 @@
 
     const api = {
         updateVoucher, computeConsume, computeConsumePack, computeRefund, isActive, sessionsOf, claimStatus, release, releasePack,
-        reactivateReservation, deleteReservation, settleMonedero, settleSessions, settlePackMonedero, settlePackSessions
+        reactivateReservation, deleteReservation, settleMonedero, undoMonedero, settleSessions, settlePackMonedero, settlePackSessions
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     root.VoucherSafe = api;

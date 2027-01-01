@@ -392,7 +392,7 @@ function getCollectionForSpaceCore(space) {
     if (spaceNorm === 'suite') return "reservas_suite";
     if (spaceNorm === 'panacea') return "reservas_panacea";
     if (spaceNorm === 'peluqueria') return "reservas_peluqueria";
-    if (spaceNorm === 'cabina') return "reservas_cabina1";
+    if (spaceNorm === 'cabina' || spaceNorm === 'cabinas') return "reservas_cabina1";
     if (spaceNorm.startsWith('cabina')) return `reservas_${spaceNorm}`;
     return "reservas_spa";
 }
@@ -762,6 +762,12 @@ window.syncPackReservationsOnEdit = async function (id, existingRes, payload, pa
     const batch = db.batch();
     const childIds = [];
 
+    // Servicio cuya sala ha cambiado: pasa a la nueva con todos sus datos (pagos incluidos)
+    const movedData = async (fromColl, docId) => {
+        const snap = await db.collection(fromColl).doc(docId).get();
+        return snap.exists ? snap.data() : {};
+    };
+
     for (const item of packItems) {
         const idx = item.index !== undefined ? item.index : packItems.indexOf(item);
         const itemColl = item.collection || getCollectionForSpaceCore(item.space);
@@ -864,7 +870,7 @@ window.syncPackReservationsOnEdit = async function (id, existingRes, payload, pa
         }
 
         if (prevColl && prevColl !== itemColl) {
-            batch.set(db.collection(itemColl).doc(targetDocId), itemPayload, { merge: true });
+            batch.set(db.collection(itemColl).doc(targetDocId), { ...await movedData(prevColl, targetDocId), ...itemPayload }, { merge: true });
             batch.delete(db.collection(prevColl).doc(targetDocId));
         } else {
             batch.set(db.collection(itemColl).doc(targetDocId), itemPayload, { merge: true });
@@ -2179,21 +2185,26 @@ class SyncManager {
 
                 for (const item of pendingReservas) {
                     try {
-                        // Default collection fallback
-                        let targetCol = item.collection || (item._moduleCode === 'panacea' ? 'panacea_reservas' : 'spa_reservas');
-                        if (!targetCol && item.servicio) {
-                            // Heurística simple si falta info
-                            targetCol = 'spa_reservas';
+                        const docId = String(item.id || '');
+                        // Solo se sube una reserva nueva que nunca llegó a la base de datos. La copia de una edición
+                        // es antigua: subirla pisaría cambios posteriores o recuperaría reservas anuladas o movidas.
+                        const neverUploaded = Boolean(item.collection && docId && docId === item.res_id);
+                        if (neverUploaded) {
+                            const coll = db.collection(item.collection);
+                            const { syncStatus, lastSyncAt, ...payload } = item;
+                            const same = await coll.where('res_id', '==', docId).get({ source: 'server' });
+                            const created = same.empty && await db.runTransaction(async tx => {
+                                const ref = coll.doc(docId);
+                                if ((await tx.get(ref)).exists) return false;
+                                tx.set(ref, payload);
+                                return true;
+                            });
+                            if (created) {
+                                successCount++;
+                                if (window.spaAviso) window.spaAviso(`Se ha recuperado una reserva que no llegó a guardarse: ${item.nombre || ''} · ${item.fecha || ''} ${item.hora || ''}. Comprueba que el hueco sigue libre.`, 'warning');
+                            }
                         }
-
-                        const docId = item.id || item.res_id;
-                        if (!docId) continue;
-
-                        const { syncStatus, lastSyncAt, ...payload } = item;
-
-                        await db.collection(targetCol).doc(docId).set(payload, { merge: true });
                         await apiLocal.markSynced('reservas', item.id, docId);
-                        successCount++;
 
                     } catch (err) {
                         console.error(`[SYNC] Error subiendo reserva ${item.id}:`, err);
