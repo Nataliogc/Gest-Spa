@@ -28,7 +28,7 @@
         <!-- LEFT: Cumbria Logo -->
         <div style="display: flex; align-items: center; gap: 15px;">
             <img src="logo-spa.jpg" alt="Cumbria Bienestar" style="height: 65px; width: auto; object-fit: contain;">
-            <span class="global-version-badge" title="Gest-Spa / Zenith Manager v2.4.7 (01/01/2027)">v2.4.7</span>
+            <span class="global-version-badge" title="Gest-Spa / Zenith Manager v2.4.8 (01/01/2027)">v2.4.8</span>
         </div>
 
         <ul class="nav-links" style="flex:1;">
@@ -227,7 +227,7 @@
                     </button>
                     <span id="vm-status-badge" class="st-badge st-pending"
                         style="font-size: 0.72rem; font-weight: 800; padding: 4px 10px; border-radius: 6px;">PENDIENTE</span>
-                    <button type="button" class="close-btn" onclick="closeVoucherModal()"
+                    <button type="button" class="close-btn" data-lola="bonos" onclick="closeVoucherModal()"
                         style="width: 32px; height: 32px; border-radius: 8px; border: 1px solid #e2e8f0; background: #fff; font-size: 1.2rem; cursor: pointer; color: #64748b; display: flex; align-items: center; justify-content: center; line-height: 1;">&times;</button>
                 </div>
             </div>
@@ -511,7 +511,7 @@
                         <p class="lv-header-subtitle" id="lv-modal-subtitle">Emisión rápida de bono regalo presencial en recepción</p>
                     </div>
                 </div>
-                <button type="button" class="lv-close-btn" onclick="closeLocalVoucherModal()" aria-label="Cerrar">
+                <button type="button" class="lv-close-btn" data-lola="venta" onclick="closeLocalVoucherModal()" aria-label="Cerrar">
                     <i class="fas fa-times"></i>
                 </button>
             </div>
@@ -777,7 +777,7 @@
                         <p class="lv-header-subtitle" style="color: #047857;">Vale monedero con saldo en euros para consumir por servicios</p>
                     </div>
                 </div>
-                <button type="button" class="lv-close-btn" onclick="closeMonederoCreateModal()" aria-label="Cerrar">
+                <button type="button" class="lv-close-btn" data-lola="monedero" onclick="closeMonederoCreateModal()" aria-label="Cerrar">
                     <i class="fas fa-times"></i>
                 </button>
             </div>
@@ -1118,7 +1118,7 @@
     <script src="js/app-core.js?v=2.4.7"></script>
     <script src="js/bono-sessions-helper.js?v=2.3.99"></script>
     <script src="js/voucher-safe.js?v=2.4.7"></script>
-    <script src="js/asistente.js?v=2.4.6" data-guia="bonos"></script>
+    <script src="js/asistente.js?v=2.4.8" data-guia="bonos"></script>
     <script src="js/config.js"></script>
 
     <!-- PDF Generation -->

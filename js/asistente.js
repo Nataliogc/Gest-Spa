@@ -4,6 +4,7 @@
  * Funciona solo en el navegador: no lee ni escribe en la base de datos.
  * Uso: <script src="js/asistente.js" data-guia="reservas" data-alert="1"></script>
  *   data-guia   guía de pasos que se abre con el botón de ayuda
+ *   data-lola="guía" en el botón de cerrar de una ventana pone a Lola a su lado con los pasos de esa ventana
  *   data-alert  sustituye las ventanas alert() de la pantalla por el aviso de Lola
  */
 (function (root) {
@@ -14,6 +15,11 @@
 
     // Primer texto que coincide: qué significa y qué hacer
     const HELP = [
+        [/forma de pago/i, 'Pulsa Tarjeta, Efectivo o TPV Virtual según cómo pague el cliente, y vuelve a crear el bono.'],
+        [/al menos un producto|selecciona un producto/i, 'Busca el servicio, púlsalo en la lista y dale a "Añadir al Carrito". Tiene que aparecer a la derecha, en Contenido del Bono.'],
+        [/selecciona un extra/i, 'Elige el extra en la lista y pulsa el botón +.'],
+        [/saldo inicial/i, 'Escribe cuántos euros carga el cliente, o pulsa una de las cantidades preparadas.'],
+        [/qu[eé] se regala/i, 'Escribe para qué es el monedero, por ejemplo "Regalo de cumpleaños".'],
         [/monedero de todo el pack|anula el pack entero/i, 'El monedero pagó el pack completo, no cada servicio por separado.'],
         [/no se ha podido (descontar|devolver)|no se han podido (descontar|devolver)/i, 'La reserva está bien, pero el bono no se ha actualizado. Apunta el número del bono y avisa a la persona responsable para que lo corrija.'],
         [/offline|unavailable|conexi[oó]n|network|failed to fetch/i, 'Parece que no hay internet. Comprueba el wifi y vuelve a intentarlo. No cierres esta ficha: perderías lo escrito.'],
@@ -35,7 +41,26 @@
     ];
     const DEFAULT_HELP = 'Lo que has escrito sigue en la pantalla. Revísalo e inténtalo otra vez. Si se repite, avisa a la persona responsable y enséñale este mensaje.';
 
+    // Avisos de que falta un dato: no basta con un mensaje que desaparece solo
+    const MISSING = /^(añade al menos|debes indicar|escribe|indica|introduce|por favor, introduce|primero selecciona|selecciona|el tel[eé]fono es obligatorio|el c[oó]digo no puede)/i;
+
     const GUIDES = {
+        venta: ['Vender un bono regalo', [
+            'Escribe el nombre y el teléfono del cliente. El código déjalo vacío: se crea solo.',
+            'Busca el servicio y púlsalo en la lista. El importe se rellena solo.',
+            'Revisa las sesiones y las personas, y pulsa "Añadir al Carrito".',
+            'Mira a la derecha que el contenido y el total son correctos.',
+            'Si es un regalo, escribe la dedicatoria: sale impresa en el bono. La nota interna solo la ve el personal.',
+            'Elige la forma de pago. Con TPV Virtual se crea un enlace para que pague el cliente.',
+            'Pulsa "Crear Bono Regalo". Si falta algo, te diré qué es.'
+        ]],
+        monedero: ['Vender un bono monedero', [
+            'Escribe el nombre y el teléfono del cliente. El código déjalo vacío: se crea solo.',
+            'Escribe qué se regala y cuántos euros se cargan.',
+            'Si es un regalo, escribe la dedicatoria. La nota interna solo la ve el personal.',
+            'Elige la forma de pago. Con TPV Virtual se crea un enlace para que pague el cliente.',
+            'Crea el monedero. El cliente podrá gastar el saldo en varias visitas.'
+        ]],
         reservas: ['Hacer una reserva', [
             'Elige el día y pulsa la hora libre que quiera el cliente.',
             'Escribe el nombre y el teléfono, y elige el servicio.',
@@ -77,8 +102,9 @@
         .lola-globo b{display:block;margin-bottom:4px}.lola-globo p{margin:0 0 8px;white-space:pre-line;overflow-wrap:anywhere}.lola-globo ol{margin:4px 0 10px;padding-left:20px}.lola-globo li{margin-bottom:6px}
         .lola-globo button{background:#1f2937;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:15px;font-weight:700;cursor:pointer}
         .lola-cara{flex:0 0 56px;animation:lola-salta .5s ease}.lola-ayuda{position:fixed;right:16px;bottom:16px;z-index:900;width:60px;height:60px;padding:2px;border-radius:50%;border:2px solid #2563eb;background:#fff;box-shadow:0 4px 12px rgba(0,0,0,.25);cursor:pointer}
-        .lola-ayuda svg{width:100%;height:100%}@keyframes lola-salta{0%{transform:translateY(30px)}60%{transform:translateY(-8px)}100%{transform:none}}
-        @media (prefers-reduced-motion:reduce){.lola-cara{animation:none}}@media print{.lola,.lola-ayuda{display:none}}`;
+        .lola-ayuda svg{width:100%;height:100%}.lola-ventana{flex:0 0 42px;width:42px;height:42px;padding:1px;margin:0 10px 0 auto;border-radius:50%;border:2px solid #2563eb;background:#fff;cursor:pointer}
+        .lola-ventana svg{display:block;width:100%;height:100%}@keyframes lola-salta{0%{transform:translateY(30px)}60%{transform:translateY(-8px)}100%{transform:none}}
+        @media (prefers-reduced-motion:reduce){.lola-cara{animation:none}}@media print{.lola,.lola-ayuda,.lola-ventana{display:none}}`;
 
     let box = null;
     const queue = [];
@@ -135,8 +161,8 @@
         const text = plain(message);
         show({ type, title: type === 'error' ? 'No se ha podido hacer' : 'Fíjate en esto', message: text, help: helpFor(text) });
     };
-    root.spaGuia = function () {
-        const guide = GUIDES[guideName];
+    root.spaGuia = function (name) {
+        const guide = GUIDES[typeof name === 'string' ? name : guideName];
         if (guide) show({ type: 'info', title: guide[0], steps: guide[1] });
     };
 
@@ -151,7 +177,7 @@
         if (typeof root.showToast === 'function') {
             const toast = root.showToast;
             root.showToast = function (message, type, ...rest) {
-                return type === 'error' ? root.spaAviso(message, type) : toast.call(this, message, type, ...rest);
+                return type === 'error' || (type === 'warning' && MISSING.test(plain(message))) ? root.spaAviso(message, type) : toast.call(this, message, type, ...rest);
             };
         }
         // Ventanas de error sin decisión que tomar: se añade qué hacer
@@ -169,10 +195,20 @@
         }
         // Al volver a guardar, los avisos del intento anterior ya no sirven
         document.addEventListener('click', e => {
-            if (!box || !e.target.closest || !e.target.closest('#btn-save-booking, .vg-submit-btn')) return;
+            if (!box || !e.target.closest || !e.target.closest('#btn-save-booking, .vg-submit-btn, #lv-save-btn, #mn-save-btn, .lv-add-cart-btn, .lv-extras-add-btn')) return;
             queue.length = 0;
             close();
         }, true);
+        // Las ventanas tapan el botón de ayuda de la pantalla: cada una lleva el suyo junto a Cerrar
+        document.querySelectorAll('[data-lola]').forEach(closeButton => {
+            const help = el('button', 'lola-ventana');
+            help.type = 'button';
+            help.title = 'Ayuda';
+            help.setAttribute('aria-label', 'Ver los pasos de esta ventana');
+            help.innerHTML = FACE;
+            help.onclick = () => root.spaGuia(closeButton.dataset.lola);
+            closeButton.before(help);
+        });
         if (GUIDES[guideName] && !embedded) {
             const help = el('button', 'lola-ayuda');
             help.type = 'button';
