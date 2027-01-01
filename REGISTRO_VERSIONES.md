@@ -8,7 +8,7 @@ Este documento mantiene el **control de versión única y global** para todo el 
 
 | Parámetro | Valor Actual |
 | :--- | :--- |
-| **Versión Global del Sistema** | **`v2.4.10`** |
+| **Versión Global del Sistema** | **`v2.4.11`** |
 | **Fecha de Última Actualización** | **01/01/2027** |
 | **Estado General** | Operativo en Producción |
 
@@ -47,6 +47,11 @@ Cualquier cambio en los siguientes módulos impacta en la versión global:
 ---
 
 ## 📝 Historial Unificado de Versiones
+
+### [v2.4.11] - 01/01/2027
+- **Tipo:** PATCH
+- **Archivos:** `.firebase/hosting..cache`, `js/app-core.js`, `js/asistente.js`, `js/bonos-history-helper.js`, `js/bonos.js`, `js/puesto.js`, `scripts/test-data-loss.js`, `scripts/test-puesto-hotel.js`
+- **Descripción:** orígenes según la sala, avisos si MesaChef no responde y Lola se cierra al pulsar fuera
 
 ### [v2.4.10] - 01/01/2027
 - **Tipo:** PATCH

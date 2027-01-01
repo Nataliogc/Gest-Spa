@@ -18,6 +18,7 @@ function makeDb(store, { failCols = [], cacheCols = [], failWriteTo = null } = {
     const ref = (c, id) => ({
         c, id,
         get: async () => snap(c, id),
+        set: async (v, o) => write(c, id, o?.merge ? { ...store[c]?.[id], ...v } : v),
         update: async v => { if (!store[c]?.[id]) throw new Error('not-found'); write(c, id, { ...store[c][id], ...v }); },
         delete: async () => { delete store[c]?.[id]; }
     });
@@ -136,6 +137,36 @@ const test = async (name, fn) => {
         assert.equal(await reconcile(2), 3);
         assert.ok(!reconcile.last.mismatch);
     });
+
+    // MesaChef: lo que no llega se avisa; una reserva normal del spa no molesta
+    const mesachef = async (ok, action, opts) => {
+        const w = makeWindow(makeDb({ reservas_restaurante: {} }, opts));
+        const avisos = [];
+        const reply = value => ok ? Promise.resolve(value) : Promise.reject(Object.assign(new Error('denied'), { code: 'permission-denied' }));
+        const q = { where: () => q, get: () => reply({ metadata: { fromCache: false }, forEach() {} }), doc: () => ({ get: () => reply({ exists: false }), set: () => reply(), update: () => reply(), delete: () => reply() }) };
+        w.parent = w;
+        w.spaAviso = m => avisos.push(m);
+        w.ensureMesachefAuth = async () => ok;
+        w.getMesachefFirestore = () => ({ collection: () => q });
+        await action(w);
+        return avisos;
+    };
+    const menu = { nombre: 'Ana', servicio: 'Menú restaurante', fecha: '2027-01-13', hora: '14:00', pax: 2 };
+    await test('MesaChef caído: avisa si no llega una reserva de restaurante', async () => {
+        const a = await mesachef(false, w => w.syncReservationToMesachef('r1', menu));
+        assert.equal(a.length, 1);
+        assert.match(a[0], /no ha llegado a MesaChef.*Ana, 13\/01\/2027, a las 14:00, 2 personas/);
+    });
+    await test('MesaChef: avisa también si falla antes la copia de Gest-Spa', async () =>
+        assert.equal((await mesachef(true, w => w.syncReservationToMesachef('r1', menu), { failWriteTo: 'reservas_restaurante' })).length, 1));
+    await test('MesaChef caído: avisa si no llega la anulación de SPA y Sabores', async () =>
+        assert.equal((await mesachef(false, w => w.syncReservationToMesachef('r1', { ...menu, servicio: 'SPA y Sabores', status: 'anulada' }))).length, 1));
+    await test('MesaChef caído: un circuito normal no da avisos al guardar ni al anular', async () => {
+        const spa = { ...menu, servicio: 'Circuito Spa' };
+        assert.equal((await mesachef(false, async w => { await w.syncReservationToMesachef('r1', spa); await w.syncReservationToMesachef('r1', { ...spa, status: 'anulada' }); })).length, 0);
+    });
+    await test('MesaChef funcionando: no da avisos', async () =>
+        assert.equal((await mesachef(true, async w => { await w.syncReservationToMesachef('r1', menu); await w.syncReservationToMesachef('r1', { ...menu, status: 'anulada' }); })).length, 0));
 
     const history = async opts => makeWindow(makeDb(sessions(3), opts)).renderVoucherHistory('B1');
     await test('historial: avisa si la lectura es incompleta', async () => {

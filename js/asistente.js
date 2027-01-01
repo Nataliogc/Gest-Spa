@@ -15,6 +15,8 @@
 
     // Primer texto que coincide: qué significa y qué hacer
     const HELP = [
+        [/a mano en mesachef|cámbiala a mano|no ha llegado a mesachef/i, 'Abre MesaChef y hazlo allí ahora. Si sigue sin responder, llama al restaurante y avisa a la persona responsable.'],
+        [/el origen solo puede ser|sabores no admite/i, 'Elige el Origen correcto. Si el cliente viene al circuito con el hotel o con una caja regalo, haz esa reserva en la pantalla Spa.'],
         [/solo l[oa]s? gestiona la recepci[oó]n del spa/i, 'Avisa a la recepción del spa para que lo haga desde su ordenador.'],
         [/coincide con la de/i, 'Hay dos citas en la misma sala a la misma hora. Abre una de ellas y cambia la hora o la sala.'],
         [/no lleg[oó] a guardarse/i, 'Búscala en la agenda de ese día y comprueba con el cliente que la hora es correcta.'],
@@ -149,6 +151,8 @@
 
         const payHere = origin === 'particular' || origin === 'hotel_no_inc';
         const steps = [];
+        const notValid = root.Puesto?.openBlockedOrigins ? root.Puesto.openBlockedOrigins() : [];
+        const inRoom = Boolean(root.Puesto?.isRoomOpen && root.Puesto.isRoomOpen());
         if (withVoucher && !valueOf('res-bono')) {
             return ['Reserva con bono', [
                 'Los bonos solo los gestiona la recepción del spa. Si estás en el hotel, avísales.',
@@ -158,7 +162,14 @@
             ]];
         }
         if (origin === 'particular') {
-            steps.push('Mira primero el Origen, porque cambia el precio. Si está alojado en el hotel, elige "Hotel - Incluido" o "Hotel - NO Incluidos".');
+            // En las salas el cliente del hotel también paga como Particular
+            if (!inRoom) steps.push(`Mira primero el Origen, porque cambia el precio. Si está alojado en el hotel, elige ${!notValid.includes('hotel_inc') ? '"Hotel - Incluido" o ' : ''}"Hotel - NO Incluidos".`);
+        } else if (notValid.includes(origin)) {
+            return ['Origen que no vale aquí', [
+                inRoom ? 'En las salas el cliente del hotel paga como "Particular": cambia el Origen y revisa el precio.'
+                    : 'SPA y Sabores no admite "Hotel - Incluido" ni cajas regalo: cambia el Origen y revisa el precio.',
+                'Si viene al circuito con el hotel o con una caja regalo, haz la reserva del Circuito Spa en la pantalla Spa.'
+            ]];
         } else if (origin === 'hotel_inc') {
             steps.push('Comprueba que su estancia incluye el servicio. Si no lo incluye, cambia el Origen a "Hotel - NO Incluidos".');
         } else if (origin === 'hotel_no_inc') {
@@ -310,6 +321,9 @@
                 return fire.apply(this, args);
             };
         }
+        // El mensaje se cierra al pulsar fuera. pointerdown va antes que mousedown y click: no cierra el aviso que provoque esa misma pulsación
+        document.addEventListener('pointerdown', e => { if (box && !box.contains(e.target)) close(); }, true);
+        root.addEventListener('blur', () => setTimeout(() => { if (box && document.activeElement?.tagName === 'IFRAME') close(); }));
         // Al volver a guardar, los avisos del intento anterior ya no sirven
         document.addEventListener('click', e => {
             if (!box || !e.target.closest || !e.target.closest('#btn-save-booking, .vg-submit-btn, #lv-save-btn, #mn-save-btn, .lv-add-cart-btn, .lv-extras-add-btn')) return;

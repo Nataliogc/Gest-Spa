@@ -4901,12 +4901,16 @@ async function openVoucherManagement(code) {
         // Con una lectura incompleta no se recalculan ni se guardan las sesiones usadas
         hasHistoryLoaded = !history?.incomplete;
         if (!hasHistoryLoaded && typeof showToast === 'function') {
-            showToast('No se ha podido leer todo el historial del bono. Se conservan las sesiones guardadas.', 'warning');
+            showToast(history?.onlyMesachefMissing
+                ? 'MesaChef no responde: faltan por comprobar las citas de restaurante. Se conservan las sesiones guardadas.'
+                : 'No se ha podido leer todo el historial del bono. Se conservan las sesiones guardadas.', 'warning');
         }
     }
 
     const rawEstadoHistOpen = String(v.estado || '').toLowerCase().trim();
-    const canUseUnifiedReconcile = hasHistoryLoaded
+    // Si solo falta MesaChef se puede avisar del descuadre, pero no corregirlo
+    const onlyMesachefMissing = Boolean(history?.onlyMesachefMissing);
+    const canUseUnifiedReconcile = (hasHistoryLoaded || onlyMesachefMissing)
         && !isMonederoVoucher(v)
         && !isExcLocVoucher(v)
         && !['anulado', 'cancelled', 'cancelado', 'expired', 'caducado'].includes(rawEstadoHistOpen)
@@ -4925,8 +4929,8 @@ async function openVoucherManagement(code) {
         const lowersUsage = rec.used < rec.previousUsed || before.some((it, i) => usedOf(it) > usedOf(rec.items[i]));
         if (lowersUsage) {
             // Hay más sesiones gastadas que citas: no se devuelven solas, lo decide una persona
-            state.voucherUsageMismatch = { used: rec.previousUsed, found: (history || []).length, fix: rec };
-            if ((history || []).length > 0) renderVoucherUsageFix(v, code);
+            state.voucherUsageMismatch = { used: rec.previousUsed, found: (history || []).length, fix: rec, onlyMesachefMissing };
+            if (onlyMesachefMissing || (history || []).length > 0) renderVoucherUsageFix(v, code);
         } else {
             // Solo en pantalla: abrir la ficha no escribe en la base de datos
             state.editingVoucherItems = rec.items;
@@ -5175,7 +5179,8 @@ window.lolaGuias = {
         if (!finished && !expired && !started) steps.push('Si es para regalar, escribe la dedicatoria en "Mensaje regalo", guarda los cambios y pulsa "Descargar PDF".');
         if (state.voucherUsageMismatch) {
             const { used, found, fix } = state.voucherUsageMismatch;
-            if (fix && fix.used === used) steps.unshift('Ojo: los servicios marcados como usados no coinciden con las citas. Pregunta a la persona responsable antes de reservar.');
+            if (state.voucherUsageMismatch.onlyMesachefMissing) steps.unshift('Ojo: las sesiones usadas no coinciden con las citas del spa. MesaChef no responde: comprueba allí si el cliente ya usó el restaurante.');
+            else if (fix && fix.used === used) steps.unshift('Ojo: los servicios marcados como usados no coinciden con las citas. Pregunta a la persona responsable antes de reservar.');
             else             steps.unshift(`Ojo: constan ${used} sesiones usadas y solo encuentro ${found} ${found === 1 ? 'cita' : 'citas'}. Pregunta a la persona responsable antes de reservar.`);
         }
         return [title, steps, summary];
@@ -5659,13 +5664,19 @@ async function reactivarBono() {
 /** Aviso en la ficha cuando las citas no justifican las sesiones usadas. Solo se corrige si alguien lo confirma. */
 function renderVoucherUsageFix(v, code) {
     const container = document.getElementById('vm-history-content');
-    const { used, found, fix } = state.voucherUsageMismatch;
+    const { used, found, fix, onlyMesachefMissing } = state.voucherUsageMismatch;
     if (!container || !fix) return;
     const box = document.createElement('div');
     box.id = 'vm-usage-fix';
     box.style.cssText = 'font-size:0.8rem; color:#92400e; background:#fffbeb; border:1px solid #fcd34d; border-radius:8px; padding:12px 14px; margin-bottom:10px;';
     box.innerHTML = `<strong>Las sesiones usadas no coinciden con las citas.</strong><br>
-        Constan ${used} ${used === 1 ? 'sesión usada' : 'sesiones usadas'} y hay ${found} ${found === 1 ? 'cita vinculada' : 'citas vinculadas'}. Puede faltar el número del bono en alguna cita. No se ha cambiado nada.`;
+        Constan ${used} ${used === 1 ? 'sesión usada' : 'sesiones usadas'} y hay ${found} ${found === 1 ? 'cita vinculada' : 'citas vinculadas'}. ${onlyMesachefMissing
+            ? 'Faltan por comprobar las citas de restaurante, porque MesaChef no responde. Podrás corregirlo cuando vuelva a funcionar.'
+            : 'Puede faltar el número del bono en alguna cita.'} No se ha cambiado nada.`;
+    if (onlyMesachefMissing) {
+        container.prepend(box);
+        return;
+    }
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'btn btn-outline btn-sm';

@@ -283,6 +283,7 @@ async function renderVoucherHistory(bonoCode, internalValidations = []) {
 
         // Ordenar por fecha y hora (más recientes o próximas primero)
         allReservations.incomplete = failedCols.size > 0;
+        allReservations.onlyMesachefMissing = failedCols.size === 1 && failedCols.has('MesaChef');
         if (allReservations.incomplete) console.warn('[HISTORY] Lectura incompleta:', [...failedCols].join(', '));
 
         allReservations.sort((a, b) => {
@@ -303,7 +304,7 @@ async function renderVoucherHistory(bonoCode, internalValidations = []) {
         if (allReservations.length === 0 && allReservations.incomplete) {
             contentDiv.innerHTML = `
                 <div style="font-size: 0.82rem; color: #92400e; background: #fffbeb; padding: 14px; border: 1px dashed #fcd34d; border-radius: 8px; text-align: center;">
-                    <i class="fas fa-exclamation-triangle" style="margin-right: 6px;"></i> No se ha podido leer todo el historial. Revisa la conexión y vuelve a abrir el bono.
+                    <i class="fas fa-exclamation-triangle" style="margin-right: 6px;"></i> ${allReservations.onlyMesachefMissing ? 'No hay citas en el spa. Las de restaurante no se han podido comprobar porque MesaChef no responde.' : 'No se ha podido leer todo el historial. Revisa la conexión y vuelve a abrir el bono.'}
                 </div>`;
             return allReservations;
         }

@@ -1348,6 +1348,10 @@ window.cancelPackReservation = async function (parentId, specificChildId = null)
             [...updatedIds, pData.res_id, pData.referencia, pData.bono, pData.codigo_bono, pData.localizador],
             {
                 fecha: pData.fecha,
+                // Solo para el aviso: la búsqueda en MesaChef sigue usando los datos del pack
+                bono: pData.bono || docs.find(d => d.bono)?.bono,
+                servicio: [pData.servicio, pData.producto, ...docs.map(d => d.servicio)].filter(Boolean).join(' '),
+                detail: mesachefDetail(docs[0]?.nombre || docs[0]?.cliente, docs[0]?.fecha, docs[0]?.hora),
                 nombre: pData.nombre || pData.cliente,
                 telefono: pData.tel || pData.telefono
             }
@@ -1496,6 +1500,8 @@ window.findMesachefReservations = async function (codes = [], context = {}) {
 
     const resultsMap = new Map();
     const col = mesachefDb.collection('reservas_restaurante');
+    // Sin respuesta (o sin conexión) no significa "sin mesa": la lista vuelve marcada como incompleta
+    let incomplete = false;
 
     for (const code of cleanCodes) {
         try {
@@ -1514,8 +1520,10 @@ window.findMesachefReservations = async function (codes = [], context = {}) {
             codeFields.map(async (field) => {
                 try {
                     const snap = await col.where(field, 'in', chunk).get();
+                    if (snap.metadata?.fromCache) incomplete = true;
                     snap.forEach(doc => resultsMap.set(doc.id, { id: doc.id, ...doc.data() }));
                 } catch (e) {
+                    incomplete = true;
                     console.warn(`[MESACHEF] Error querying ${field}:`, e);
                 }
             })
@@ -1533,6 +1541,7 @@ window.findMesachefReservations = async function (codes = [], context = {}) {
                 const start = firebase.firestore.Timestamp.fromDate(new Date(y, m - 1, d - 1, 0, 0, 0));
                 const end = firebase.firestore.Timestamp.fromDate(new Date(y, m - 1, d + 1, 23, 59, 59));
                 const dateSnap = await col.where('fecha', '>=', start).where('fecha', '<=', end).get();
+                if (dateSnap.metadata?.fromCache) incomplete = true;
                 dateSnap.forEach(doc => {
                     const data = doc.data() || {};
                     const docCodes = [data.campoBono, data.bono, data.referencia, data.external_id]
@@ -1555,11 +1564,14 @@ window.findMesachefReservations = async function (codes = [], context = {}) {
                 });
             }
         } catch (e) {
+            incomplete = true;
             console.warn('[MESACHEF] Error in date fallback query:', e);
         }
     }
 
-    return Array.from(resultsMap.values());
+    const found = Array.from(resultsMap.values());
+    found.incomplete = incomplete;
+    return found;
 };
 
 /**
@@ -1592,7 +1604,9 @@ window.refreshMesachefBookingStatus = async function () {
     const active = docs.filter(d => !['anulada', 'cancelada'].includes((d.estado || '').toLowerCase()));
     const btn = document.getElementById('btn-open-mesachef-pack');
 
-    if (active.length > 0) {
+    if (active.length === 0 && docs.incomplete) {
+        box.innerHTML = '<span style="display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:5px; background:#fee2e2; color:#991b1b; font-weight:700;"><i class="fas fa-exclamation-triangle"></i> MesaChef no responde: no se sabe si ya tiene mesa. Compruébalo en MesaChef.</span>';
+    } else if (active.length > 0) {
         const r = active[0];
         let fechaTxt = '';
         try {
@@ -2475,6 +2489,28 @@ window.getMesachefFirestore = function () {
     }
 };
 
+const MESACHEF_SERVICE = /restaurante|sabores|men[uú]|comida|cena|almuerzo/i;
+const mesachefDetail = (name, date, time, pax) => [
+    name,
+    /^\d{4}-\d{2}-\d{2}/.test(date || '') ? date.slice(0, 10).split('-').reverse().join('/') : '',
+    time ? `a las ${time}` : '',
+    pax ? `${pax} ${parseInt(pax, 10) === 1 ? 'persona' : 'personas'}` : ''
+].filter(Boolean).join(', ');
+
+/** Avisa de algo que no ha llegado a MesaChef. La ficha puede cerrarse al guardar: se avisa en la ventana que queda abierta. */
+function warnMesachef(message) {
+    console.warn('[MESACHEF SYNC]', message);
+    const hosts = [window.parent !== window ? window.parent : window];
+    if (window.opener && !window.opener.closed) hosts.push(window.opener);
+    hosts.forEach(host => {
+        try {
+            if (typeof host.spaAviso === 'function') host.spaAviso(message, 'warning');
+            else if (host.Swal) host.Swal.fire({ icon: 'warning', title: 'MesaChef no ha respondido', text: message, confirmButtonText: 'Entendido' });
+            else host.setTimeout(() => host.alert(message), 0);
+        } catch (e) { /* ventana de otra página */ }
+    });
+}
+
 /**
  * Synchronizes a spa reservation to Mesachef (reservas_restaurante collection)
  * if it contains restaurant-related services or complements.
@@ -2491,7 +2527,10 @@ window.syncReservationToMesachef = async function (id, payload) {
                 {
                     fecha: payload.fecha,
                     nombre: payload.nombre || payload.cliente,
-                    telefono: payload.tel || payload.telefono
+                    telefono: payload.tel || payload.telefono,
+                    hora: payload.hora,
+                    bono: payload.bono,
+                    servicio: [payload.servicio, ...(payload.complementos || [])].join(' ')
                 }
             );
             return;
@@ -2614,10 +2653,14 @@ window.syncReservationToMesachef = async function (id, payload) {
                 console.log(`[MESACHEF SYNC] Successfully synced reservation ${id} to Mesachef production DB.`);
             } catch (prodErr) {
                 console.warn(`[MESACHEF SYNC] Could not sync reservation ${id} to Mesachef production DB:`, prodErr);
+                warnMesachef(`La reserva está guardada en Gest-Spa, pero no ha llegado a MesaChef. Apúntala a mano en MesaChef: ${mesachefDetail(name, payload.fecha, payload.hora, payload.pax)}.`);
             }
         }
     } catch (err) {
         console.error(`[MESACHEF SYNC] Error syncing reservation ${id} to Mesachef:`, err);
+        if (/restaurante|men[uú]|comida|cena|almuerzo/i.test([payload.servicio, ...(payload.complementos || [])].join(' '))) {
+            warnMesachef(`La reserva está guardada en Gest-Spa, pero no ha llegado a MesaChef. Apúntala a mano en MesaChef: ${mesachefDetail(payload.nombre || payload.cliente, payload.fecha, payload.hora, payload.pax)}.`);
+        }
     }
 };
 
@@ -2653,6 +2696,8 @@ window.cancelReservationInMesachef = async function (id, extraCodes = [], contex
             const matchedDocs = typeof window.findMesachefReservations === 'function'
                 ? await window.findMesachefReservations(codes, context)
                 : [];
+            let pending = Boolean(matchedDocs.incomplete)
+                && (docSnap.exists || Boolean(context.bono) || MESACHEF_SERVICE.test(context.servicio || ''));
             for (const matched of matchedDocs) {
                 if (['anulada', 'cancelada'].includes((matched.estado || '').toLowerCase())) continue;
                 try {
@@ -2660,11 +2705,16 @@ window.cancelReservationInMesachef = async function (id, extraCodes = [], contex
                     console.log(`[MESACHEF SYNC] Cancelled reservation in Mesachef prod: ${matched.id}`);
                 } catch (prodErr) {
                     console.warn(`[MESACHEF SYNC] Could not cancel ${matched.id} in Mesachef prod:`, prodErr);
+                    pending = true;
                 }
             }
+            if (pending) warnMesachef(`La anulación no ha llegado a MesaChef. Si este cliente tenía mesa, anúlala a mano en MesaChef: ${context.detail || mesachefDetail(context.nombre, context.fecha, context.hora)}.`);
         }
     } catch (err) {
         console.error(`[MESACHEF SYNC] Error cancelling reservation ${id} in Mesachef:`, err);
+        if (context.bono || MESACHEF_SERVICE.test(context.servicio || '')) {
+            warnMesachef(`La anulación no ha llegado a MesaChef. Si este cliente tenía mesa, anúlala a mano en MesaChef: ${context.detail || mesachefDetail(context.nombre, context.fecha, context.hora)}.`);
+        }
     }
 };
 
@@ -2690,14 +2740,17 @@ window.deleteReservationInMesachef = async function (id, extraCodes = [], contex
             const matchedDocs = typeof window.findMesachefReservations === 'function'
                 ? await window.findMesachefReservations(codes, context)
                 : [];
+            let pending = Boolean(matchedDocs.incomplete) && docSnap.exists;
             for (const matched of matchedDocs) {
                 try {
                     await mesachefDb.collection("reservas_restaurante").doc(matched.id).delete();
                     console.log(`[MESACHEF SYNC] Deleted reservation in Mesachef prod: ${matched.id}`);
                 } catch (prodErr) {
                     console.warn(`[MESACHEF SYNC] Could not delete ${matched.id} from Mesachef prod:`, prodErr);
+                    pending = true;
                 }
             }
+            if (pending) warnMesachef(`La reserva no se ha podido borrar de MesaChef. Bórrala a mano en MesaChef: ${mesachefDetail(context.nombre, context.fecha)}.`);
         }
     } catch (err) {
         console.error(`[MESACHEF SYNC] Error deleting reservation ${id} in Mesachef:`, err);
@@ -2724,7 +2777,7 @@ window.getActiveMesachefReservationsForRes = async function (id, resData = {}) {
     };
     const docs = await window.findMesachefReservations(codes, context);
     const activeDocs = docs.filter(d => !['anulada', 'cancelada'].includes((d.estado || '').toLowerCase()));
-    if (activeDocs.length === 0) return { activeDocs: [], summary: '' };
+    if (activeDocs.length === 0) return { activeDocs: [], summary: '', incomplete: docs.incomplete };
 
     const r = activeDocs[0];
     let fechaTxt = '';
@@ -2752,10 +2805,13 @@ window.promptMesachefOnDateTimeChange = async function ({ id, payload, oldDate, 
     const timeChanged = Boolean(normOldTime && normNewTime && normOldTime !== normNewTime);
     if (!dateChanged && !timeChanged) return;
 
-    const { activeDocs, summary } = await window.getActiveMesachefReservationsForRes(id, {
+    const { activeDocs, summary, incomplete } = await window.getActiveMesachefReservationsForRes(id, {
         ...payload,
         fecha: oldDate || payload.fecha
     });
+    if (incomplete && /sabores/i.test(payload.servicio || '')) {
+        warnMesachef(`Has cambiado el día o la hora, pero MesaChef no responde. Revisa su mesa a mano en MesaChef: ${mesachefDetail(payload.nombre || payload.cliente, newDate, newTime, payload.pax)}.`);
+    }
     if (!activeDocs || activeDocs.length === 0 || typeof Swal === 'undefined') return;
 
     const fmtDate = (iso) => {
@@ -2804,14 +2860,17 @@ window.promptMesachefOnDateTimeChange = async function ({ id, payload, oldDate, 
                         ? firebase.firestore.FieldValue.serverTimestamp()
                         : new Date().toISOString()
                 };
+                let failed = false;
                 for (const doc of activeDocs) {
                     try {
                         await mesachefDb.collection('reservas_restaurante').doc(doc.id).update(upd);
                     } catch (e) {
+                        failed = true;
                         console.warn('[MESACHEF] Error updating date in Mesachef:', e);
                     }
                 }
-                if (typeof showToast === 'function') showToast(`Fecha actualizada en Mesachef al ${fmtDate(newDate)}`, 'success');
+                if (failed) warnMesachef(`La fecha no se ha podido cambiar en MesaChef. Cámbiala a mano al ${fmtDate(newDate)}: ${payload.nombre || payload.cliente || ''}.`);
+                else if (typeof showToast === 'function') showToast(`Fecha actualizada en Mesachef al ${fmtDate(newDate)}`, 'success');
             }
         } else if (res.isDenied) {
             openMesachefHome();
