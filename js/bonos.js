@@ -3759,6 +3759,7 @@ async function openVoucherManagement(code) {
     // Hasta que termine de cargar no se enseñan datos de fábrica ni los del bono anterior
     state.openVoucher = null;
     state.voucherUsageMismatch = null;
+    state.voucherHistory = [];
     const loadingBadge = document.getElementById("vm-status-badge");
     loadingBadge.textContent = 'CARGANDO…';
     loadingBadge.className = 'st-badge st-pending';
@@ -4174,6 +4175,7 @@ async function openVoucherManagement(code) {
 
     // Guardar en estado global para edición
     state.editingVoucherItems = [...detectedServices];
+    state.soldItems = detectedServices.map(it => ({ ...it })); // lo vendido, para no perderlo al editar
 
     console.log('[DEBUG] state.editingVoucherItems asignado. Total items:', state.editingVoucherItems.length);
 
@@ -4192,7 +4194,8 @@ async function openVoucherManagement(code) {
             document.body.appendChild(dl);
         }
 
-        const isEditable = v.origen === 'local' || (v.bono && v.bono.includes('exc.Loc'));
+        const isClosed = isClosedSale(v);
+        const isEditable = !isClosed && (v.origen === 'local' || (v.bono && v.bono.includes('exc.Loc')));
         const isPack = state.editingVoucherItems.some(i => i.parent_pack);
         const complementRegexHeader = /(botella|cava|vino|champagne|champán|ramo|flores|fruta|bombones|chocolate|detalle|benjamín|benjamin|regalo|extra|accesorio|toalla|albornoz|amenities|spa kit)/i;
         const pendingPackItems = state.editingVoucherItems.filter(it => {
@@ -4244,6 +4247,11 @@ async function openVoucherManagement(code) {
                 </div>
             </div>
             
+            ${isClosed && v.estado !== 'anulado' ? `
+                <div style="margin-bottom:12px; font-size:0.74rem; color:#475569; background:#f1f5f9; border:1px solid #cbd5e1; border-radius:8px; padding:8px 10px;">
+                    <i class="fas fa-lock" style="color:#64748b;"></i> Bono cobrado: sus servicios ya no se cambian. Si el cliente quiere algo más, véndeselo en un bono nuevo.
+                </div>
+            ` : ''}
             ${isEditable ? `
                 <div style="margin-bottom:12px;">
                     <label style="font-size:0.65rem; color:#64748b; display:block; margin-bottom:4px;">VINCULAR PRODUCTO DEL CATÁLOGO</label>
@@ -4269,6 +4277,7 @@ async function openVoucherManagement(code) {
                 // Fix object reference
                 if (!item.name) item.name = itemName;
 
+                const nextBooking = nextBookingText(item);
                 const isAccommodation = spaceName.toLowerCase().includes('hotel') || itemName.toLowerCase().includes('alojamiento') || itemName.toLowerCase().includes('desayuno');
                 const itemNameLower = itemName.toLowerCase();
 
@@ -4338,6 +4347,13 @@ async function openVoucherManagement(code) {
                             <i class="fas fa-ban"></i> Anulado
                         </button>
                      `;
+                } else if (isComplete && nextBooking) {
+                    buttonsHtml = `
+                        <span title="Cita en el Historial de reservas"
+                            style="padding:2px 8px; font-size:0.7rem; font-weight:700; background:#dbeafe; color:#1e40af; white-space:nowrap; border-radius:4px;">
+                            <i class="fas fa-calendar-check"></i> Rvado · ${nextBooking}
+                        </span>
+                     `;
                 } else if (isComplete) {
                     buttonsHtml = `
                         <button class="btn btn-sm" disabled
@@ -4390,7 +4406,13 @@ async function openVoucherManagement(code) {
                     }
                 }
 
+                // Quedan sesiones, pero ya tiene cita
+                if (nextBooking && !isComplete && v.estado !== 'anulado') {
+                    buttonsHtml = `<span style="font-size:0.7rem; font-weight:700; color:#1e40af; white-space:nowrap; margin-right:4px;"><i class="fas fa-calendar-check"></i> Rvado · ${nextBooking}</span>${buttonsHtml}`;
+                }
+
                 if (isEditable) {
+                    const locked = getItemRemovalProblem(v, idx);
                     const usagePill = isComplete
                         ? `<span style="font-size:0.65rem; font-weight:700; background:#dcfce7; color:#15803d; border:1px solid #86efac; padding:2px 7px; border-radius:999px; white-space:nowrap;"><i class="fas fa-check"></i> ${used}/${total}</span>`
                         : `<span style="font-size:0.65rem; font-weight:700; background:#f1f5f9; color:#475569; border:1px solid #cbd5e1; padding:2px 7px; border-radius:999px; white-space:nowrap;">${used}/${total} ses.</span>`;
@@ -4418,8 +4440,8 @@ async function openVoucherManagement(code) {
                                 </span>
                                 <div style="display:flex; gap:4px; align-items:center;">
                                     ${buttonsHtml}
-                                    <button onclick="removeVoucherItem(${idx})" title="Eliminar servicio" style="background:#fef2f2; border:1px solid #fecaca; color:#ef4444; width:26px; height:26px; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;">
-                                        <i class="fas fa-trash" style="font-size:0.7rem;"></i>
+                                    <button onclick="removeVoucherItem(${idx})" title="${locked || 'Eliminar servicio'}" style="${locked ? 'background:#f1f5f9; border:1px solid #cbd5e1; color:#94a3b8;' : 'background:#fef2f2; border:1px solid #fecaca; color:#ef4444;'} width:26px; height:26px; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;">
+                                        <i class="fas ${locked ? 'fa-lock' : 'fa-trash'}" style="font-size:0.7rem;"></i>
                                     </button>
                                 </div>
                             </div>
@@ -4470,6 +4492,8 @@ async function openVoucherManagement(code) {
         renderEditableBreakdown();
     };
     window.removeVoucherItem = (idx) => {
+        const problem = getItemRemovalProblem(v, idx);
+        if (problem) return showToast(`⚠️ ${problem}`, 'warning');
         state.editingVoucherItems.splice(idx, 1);
         renderEditableBreakdown();
     };
@@ -4886,6 +4910,7 @@ async function openVoucherManagement(code) {
     if (vmMsg) vmMsg.value = v.mensaje_regalo || '';
 
     setupVoucherMonederoUI(v);
+    lockClosedSaleInputs(v);
 
     if (!isMonederoVoucher(v)) {
         renderEditableBreakdown();
@@ -4898,6 +4923,7 @@ async function openVoucherManagement(code) {
         const voucherCode = v.bono || v.codigo;
         // Await history to get real reservations
         history = await renderVoucherHistory(voucherCode, v.items_desglosados);
+        state.voucherHistory = history || [];
         // Con una lectura incompleta no se recalculan ni se guardan las sesiones usadas
         hasHistoryLoaded = !history?.incomplete;
         if (!hasHistoryLoaded && typeof showToast === 'function') {
@@ -5082,8 +5108,12 @@ async function openVoucherManagement(code) {
         else label += ` (Quedan ${days} días)`;
     }
 
+    // Todo gastado, pero con alguna cita por llegar: está reservado, todavía no disfrutado
+    const isBooked = displayStatus === 'completed' && statusList.some(it => nextBookingText(it));
+    if (isBooked) label = 'RVADO';
+
     badge.textContent = label;
-    const badgeClass = displayStatus === 'anulado' ? 'cancelled' : displayStatus;
+    const badgeClass = isBooked ? 'partially' : displayStatus === 'anulado' ? 'cancelled' : displayStatus;
     badge.className = `st-badge st-${badgeClass}`;
 
     // Configurar dinámicamente el botón de cabecera (Anular / Reactivar)
@@ -5112,6 +5142,82 @@ async function openVoucherManagement(code) {
         window.updatePriceBadge();
     }
     state.openVoucher = v;
+}
+
+/** Próxima cita de un servicio del bono abierto, como "12/02 a las 10:00". Vacío si no tiene. */
+function nextBookingText(item) {
+    const next = window.BonoSessionsHelper?.nextBookingForItem?.(item, state.editingVoucherItems, state.voucherHistory);
+    if (!next) return '';
+    const [, month, day] = String(next.fecha).slice(0, 10).split('-');
+    return `${day}/${month}${next.hora ? ` a las ${String(next.hora).slice(0, 5)}` : ''}`;
+}
+
+/** Vuelve a enviar el bono a quien lo ha perdido. El PDF se adjunta a mano: el navegador no puede hacerlo. No escribe en la base de datos. */
+async function resendVoucher() {
+    const v = state.openVoucher;
+    if (!v) return showToast('Espera a que termine de cargar el bono.', 'info');
+    const reason = getVoucherBlockReason(v);
+    if (reason) return showToast(`🚫 ${reason}`, 'error', 6000);
+
+    const items = (state.editingVoucherItems || []).filter(it => !window.BonoSessionsHelper?.isComplementVoucherItem?.(it));
+    const left = it => Math.max(0, (parseInt(it.sessions, 10) || 1) - (parseInt(it.used, 10) || 0));
+    const pending = items.filter(it => left(it) > 0).map(it => `${it.name}${left(it) > 1 ? ` (quedan ${left(it)})` : ''}`);
+    const booked = items.map(it => [it.name, nextBookingText(it)]).filter(([, when]) => when).map(([name, when]) => `${name} el ${when}`);
+    const isMon = isMonederoVoucher(v);
+    const balance = isMon ? normalizeVoucher(v).saldoDisponible : 0;
+    if (isMon ? balance <= 0 : items.length > 0 && !pending.length && !booked.length) {
+        return showToast(isMon ? 'No se puede enviar: al monedero no le queda saldo.' : 'No se puede enviar: este bono ya se ha usado entero.', 'error', 6000);
+    }
+
+    const code = v.bono || v.codigo || document.getElementById('vm-code').value;
+    const phone = window.normalizeWhatsAppPhone(document.getElementById('vm-telefono').value);
+    const email = document.getElementById('vm-email').value.trim();
+    const expiry = getVoucherExpiryDate(v);
+    const client = document.getElementById('vm-cliente').value.trim();
+    const text = [
+        `Hola${client ? ` ${client}` : ''}, te enviamos de nuevo tu bono ${code} de Cumbria Bienestar${v.producto ? `: ${v.producto}` : ''}.`,
+        isMon ? `Saldo disponible: ${balance.toFixed(2).replace('.', ',')} €.` : '',
+        pending.length ? `Te queda por disfrutar: ${pending.join(', ')}.` : '',
+        booked.length ? `Ya tienes reservado: ${booked.join('; ')}.` : '',
+        expiry && !isNaN(expiry) ? `Válido hasta el ${expiry.toLocaleDateString('es-ES')}.` : '',
+        'Te adjuntamos el bono en PDF.'
+    ].filter(Boolean).join('\n').replace(/ {2,}/g, ' ');
+    const payment = typeof SpaPaymentControl !== 'undefined' ? SpaPaymentControl.normalizePaymentFields(v) : v;
+    const debt = parseFloat(payment.importe_pendiente) || 0;
+
+    let message;
+    const channel = await openMonederoNativeDialog({
+        title: '<i class="fas fa-paper-plane"></i> Reenviar al cliente',
+        confirmText: '',
+        bodyHtml: `
+            <p style="margin:0 0 10px 0;">Se descarga el PDF y se abre el mensaje ya escrito. <b>Adjunta el PDF antes de enviarlo.</b></p>
+            <p id="rs-to" style="margin:0 0 10px 0; color:#475569;"></p>
+            ${debt > 0 ? `<p style="margin:0 0 10px 0; color:#b45309; font-weight:700;">Ojo: faltan ${debt.toFixed(2).replace('.', ',')} € por cobrar de este bono.</p>` : ''}
+            <textarea id="rs-message" aria-label="Mensaje para el cliente" rows="8" class="param-input" style="width:100%; resize:vertical;"></textarea>
+        `,
+        extraButtons: [
+            ...(phone ? [{ text: '<i class="fab fa-whatsapp"></i> WhatsApp', value: 'whatsapp', bg: '#15803d' }] : []),
+            ...(email ? [{ text: '<i class="fas fa-envelope"></i> Correo', value: 'email', bg: '#0f172a' }] : []),
+            ...(!phone && !email ? [{ text: '<i class="fas fa-file-pdf"></i> Solo el PDF', value: 'pdf', bg: '#0f172a' }] : [])
+        ],
+        onOpen: overlay => {
+            message = overlay.querySelector('#rs-message');
+            message.value = text;
+            overlay.querySelector('#rs-to').textContent = phone || email
+                ? `Cliente: ${[phone && `+${phone}`, email].filter(Boolean).join(' · ')}`
+                : 'Este bono no tiene teléfono ni correo. Escríbelos en la ficha para poder enviarlo.';
+        }
+    });
+    if (!channel) return;
+    // La ventana se abre antes que el PDF: si no, el navegador la bloquea
+    if (channel === 'whatsapp') {
+        if (!window.open(`https://wa.me/${phone}?text=${encodeURIComponent(message.value)}`, '_blank')) showToast('El navegador ha bloqueado WhatsApp. Permite las ventanas emergentes y vuelve a intentarlo.', 'error', 6000);
+    } else if (channel === 'email') {
+        const link = document.createElement('a');
+        link.href = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(`Tu bono ${code} · Cumbria Bienestar`)}&body=${encodeURIComponent(message.value.replace(/\n/g, '\r\n'))}`;
+        link.click();
+    }
+    await descargarBonoPDFActual();
 }
 
 // Pasos de Lola para el bono que está abierto
@@ -5155,15 +5261,19 @@ window.lolaGuias = {
         const finished = services.length > 0 ? pending.length === 0 : status === 'completed';
         const started = services.some(it => (parseInt(it.used, 10) || 0) > 0);
         const pax = parseInt(document.getElementById("vm-pax-sesion").value, 10) || 1;
+        const booked = services.map(it => [it.name, nextBookingText(it)]).filter(([, when]) => when).map(([name, when]) => `${name}, ${when}`);
 
         const summary = [
             `${services.length > 1 ? `Incluye ${services.length} servicios` : 'Es un bono'} para ${pax} ${pax > 1 ? 'personas' : 'persona'}.`,
             debt > 0 ? `Faltan ${euros(debt)} por cobrar.` : 'Está pagado.',
-            finished ? 'Ya se ha usado entero.' : (started ? 'Se ha usado en parte.' : 'Todavía no se ha usado.'),
+            finished && booked.length ? 'Está todo reservado.' : finished ? 'Ya se ha usado entero.' : (started ? 'Se ha usado en parte.' : 'Todavía no se ha usado.'),
             expiryText ? `${expired ? 'Caducó' : 'Caduca'} el ${expiryText}.` : ''
         ].filter(Boolean).join(' ');
 
-        if (finished) {
+        if (booked.length) steps.push(`Citas reservadas: ${booked.join('; ')}. Para cambiarlas o anularlas, púlsalas en "Historial de reservas"; la del restaurante se anula con su botón "Anular".`);
+        if (finished && booked.length) {
+            steps.push('No le quedan más sesiones para reservar.');
+        } else if (finished) {
             steps.push('No le quedan sesiones. En "Historial de reservas" puedes ver cuándo se gastaron.');
         } else if (expired) {
             steps.push('No se puede reservar con él. Consulta con la persona responsable antes de decirle nada al cliente.');
@@ -5177,6 +5287,7 @@ window.lolaGuias = {
         }
         if (extras.length > 0) steps.push(`Cuando entregues ${extras.map(it => it.name).join(', ')}, pulsa "Consumir".`);
         if (!finished && !expired && !started) steps.push('Si es para regalar, escribe la dedicatoria en "Mensaje regalo", guarda los cambios y pulsa "Descargar PDF".');
+        if (!expired && (!finished || booked.length)) steps.push('Si el cliente ha perdido el bono, pulsa "Reenviar al cliente".');
         if (state.voucherUsageMismatch) {
             const { used, found, fix } = state.voucherUsageMismatch;
             if (state.voucherUsageMismatch.onlyMesachefMissing) steps.unshift('Ojo: las sesiones usadas no coinciden con las citas del spa. MesaChef no responde: comprueba allí si el cliente ya usó el restaurante.');
@@ -5192,6 +5303,52 @@ function closeVoucherModal() {
     if (modal) {
         modal.style.display = "none";
     }
+}
+
+// --- SERVICIOS VENDIDOS: no se quitan de un bono cobrado ni con citas hechas ---
+// Los exc.Loc se siguen corrigiendo a mano.
+const itemSessionsOf = it => parseInt(it.sessions ?? it.sesiones, 10) || 1;
+const itemUsedOf = it => parseInt(it.used ?? it.usadas, 10) || 0;
+const isSameItem = (a, b) => (a.itemId && b.itemId)
+    ? a.itemId === b.itemId
+    : String(a.name || '').toLowerCase().replace(/\s+/g, ' ').trim() === String(b.name || '').toLowerCase().replace(/\s+/g, ' ').trim();
+/** Venta de recepción ya cobrada: no se añaden, cambian ni quitan servicios. */
+const isClosedSale = v => v?.origen === 'local' && !isExcLocVoucher(v) && !isMonederoVoucher(v)
+    && (String(v.estado_pago || '').toLowerCase() === 'pagado' || (parseFloat(v.importe_pagado) || 0) > 0);
+
+function lockClosedSaleInputs(v) {
+    const closed = isClosedSale(v);
+    const sessions = document.getElementById('vm-sesiones-total');
+    const pax = document.getElementById('vm-pax-sesion');
+    sessions.readOnly = closed;
+    if (closed) pax.readOnly = true; // el resto lo decide el catálogo
+    [sessions, ...(closed ? [pax] : [])].forEach(el => {
+        el.style.backgroundColor = closed ? '#e2e8f0' : '';
+        el.title = closed ? 'Bono cobrado: no se cambia' : '';
+    });
+}
+
+/** Motivo por el que no se puede quitar ese servicio, o ''. */
+function getItemRemovalProblem(v, idx) {
+    const item = state.editingVoucherItems[idx];
+    if (!item || isExcLocVoucher(v)) return '';
+    if (itemUsedOf(item) > 0) return 'Este servicio ya está usado o reservado: no se puede quitar del bono.';
+    return isClosedSale(v) ? 'Este servicio está pagado: no se puede quitar del bono.' : '';
+}
+
+/** Última barrera al guardar: da igual por dónde se haya perdido el servicio. */
+function getLostServiceProblem(v, items) {
+    const sold = state.soldItems || [];
+    if (!sold.length || isExcLocVoucher(v) || isMonederoVoucher(v)) return '';
+    const lost = sold.find(s => itemUsedOf(s) > 0 && !items.some(it => isSameItem(it, s)));
+    if (lost) return `Falta «${lost.name}», que ya está usado o reservado: no se puede quitar del bono.`;
+    if (!isClosedSale(v)) return '';
+    const pending = [...items];
+    const intact = sold.length === items.length && sold.every(s => {
+        const i = pending.findIndex(it => isSameItem(it, s) && itemSessionsOf(it) === itemSessionsOf(s));
+        return i >= 0 && Boolean(pending.splice(i, 1));
+    });
+    return intact ? '' : 'El bono está cobrado: no se pueden cambiar sus servicios.';
 }
 
 async function saveVoucherChanges() {
@@ -5249,6 +5406,11 @@ async function saveVoucherChanges() {
 
         const itemsListSave = cleanUndefined(state.editingVoucherItems || []);
         const prodLowerSave = String(getInputValue("vm-producto") || vBeforeSave?.producto || '').toLowerCase();
+        const lostService = getLostServiceProblem(state.openVoucher || vBeforeSave, itemsListSave);
+        if (lostService) {
+            showToast(`⚠️ No se ha guardado. ${lostService}`, 'warning');
+            return;
+        }
         const isSinglePackSave = prodLowerSave.includes('ritual') ||
             prodLowerSave.includes('experien') ||
             prodLowerSave.includes('fantasía') ||
@@ -6077,6 +6239,44 @@ async function deleteVoucher() {
         showToast("Error eliminando: " + err.message, "error");
     }
 }
+
+// --- ANULAR LA CITA DE RESTAURANTE DE UN BONO ---
+async function cancelRestaurantFromVoucher(id) {
+    const code = state.openVoucher?.bono || state.openVoucher?.codigo;
+    const res = state.voucherHistory.find(r => r.id === id);
+    if (!code || !res) return;
+    const detail = [res.fecha.split('-').reverse().join('/'), res.hora && `a las ${res.hora}`, `${res.pax || 1} pax`].filter(Boolean).join(', ');
+    const ok = await openMonederoNativeDialog({
+        title: '<i class="fas fa-ban"></i> Anular la cita del restaurante',
+        headerBg: '#b91c1c',
+        bodyHtml: `<p style="margin:0 0 10px 0;"><b>${detail}</b></p>
+            <p style="margin:0; color:#475569;">Se anula la mesa y el bono recupera el servicio. Si has cambiado algo en la ficha, guárdalo antes.</p>`,
+        confirmText: 'Anular la cita',
+        confirmBg: '#b91c1c'
+    });
+    if (!ok) return;
+    try {
+        const claim = await window.VoucherSafe.cancelRestaurantBooking(db, id);
+        if (!claim.changed) {
+            showToast('Esta cita ya estaba anulada.', 'info');
+        } else {
+            showToast('✅ Cita de restaurante anulada. El bono ha recuperado el servicio.', 'success');
+            // Solo con el id de esa mesa: con el código del bono se anularían también sus otras mesas
+            const person = [res.nombre || res.cliente, detail].filter(Boolean).join(', ');
+            const sent = await window.cancelReservationInMesachef(res.external_id, [], { bono: code, servicio: 'restaurante', detail: person });
+            if (sent && !sent.pending && !sent.found) {
+                showToast(`⚠️ La cita está anulada en el bono, pero no se encuentra en MesaChef. Compruébalo allí: ${person}.`, 'warning');
+            }
+        }
+    } catch (err) {
+        console.error('[BONOS] Error anulando la cita de restaurante:', err);
+        showToast(`No se ha podido anular la cita del restaurante. ${err.message || err}`, 'error');
+        return;
+    }
+    await openVoucherManagement(code);
+    window.dispatchEvent(new CustomEvent('vouchers-updated', { detail: { code, source: 'restaurant-cancel' } }));
+}
+window.cancelRestaurantFromVoucher = cancelRestaurantFromVoucher;
 
 // --- ANULAR BONO ---
 async function annulVoucher() {
@@ -8959,6 +9159,9 @@ window.recalculateVoucherFromCatalog = async function () {
     const productName = document.getElementById("vm-cat-name")?.textContent || document.getElementById("vm-producto")?.value;
 
     if (!code) return;
+    // Recalcular cambia precio y servicios, y pone a cero lo usado
+    if (isClosedSale(state.openVoucher)) return showToast('⚠️ No se puede recalcular: el bono ya está cobrado.', 'warning');
+    if (state.editingVoucherItems.some(it => itemUsedOf(it) > 0)) return showToast('⚠️ No se puede recalcular: el bono tiene servicios usados o reservados.', 'warning');
     if (!productName) return showToast("No se detectó el producto para recalcular", "warning");
 
     try {
@@ -9516,6 +9719,7 @@ function updatePriceBadgeCalculations(v) {
                 paxInput.readOnly = false;
                 paxInput.title = "";
                 paxInput.style.backgroundColor = "";
+                if (isClosedSale(v)) lockClosedSaleInputs(v);
             }
         }
 
@@ -9658,7 +9862,7 @@ function updatePriceBadgeCalculations(v) {
 
     if (recalculateBtn) {
         // "Recalcular" solo para ventas locales con discrepancias
-        recalculateBtn.style.display = (isLocal && !isGreen) ? "block" : "none";
+        recalculateBtn.style.display = (isLocal && !isGreen && !isClosedSale(v)) ? "block" : "none";
     }
 
     if (resyncBtn) {

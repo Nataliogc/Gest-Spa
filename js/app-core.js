@@ -2666,6 +2666,7 @@ window.syncReservationToMesachef = async function (id, payload) {
 
 /**
  * Cancels a spa reservation in Mesachef if it exists.
+ * Devuelve { pending, found }: si algo no ha llegado (ya avisado) y cuántas mesas se han encontrado.
  */
 window.cancelReservationInMesachef = async function (id, extraCodes = [], context = {}) {
     if (!id) return;
@@ -2709,6 +2710,7 @@ window.cancelReservationInMesachef = async function (id, extraCodes = [], contex
                 }
             }
             if (pending) warnMesachef(`La anulación no ha llegado a MesaChef. Si este cliente tenía mesa, anúlala a mano en MesaChef: ${context.detail || mesachefDetail(context.nombre, context.fecha, context.hora)}.`);
+            return { pending, found: matchedDocs.length };
         }
     } catch (err) {
         console.error(`[MESACHEF SYNC] Error cancelling reservation ${id} in Mesachef:`, err);

@@ -42,6 +42,7 @@ function makeDb(store, { failCols = [], cacheCols = [], failWriteTo = null } = {
             const out = await fn({
                 get: r => r.get(),
                 set: (r, v) => ops.push(['set', r, v]),
+                update: (r, v) => ops.push(['set', r, { ...store[r.c][r.id], ...v }]),
                 delete: r => ops.push(['delete', r])
             });
             if (ops.some(([, r]) => r.c === failWriteTo)) throw new Error('unavailable'); // todo o nada
@@ -66,7 +67,7 @@ function makeWindow(db) {
     };
     w.window = w;
     vm.createContext(w);
-    for (const f of ['js/bono-sessions-helper.js', 'js/app-core.js', 'js/bonos-history-helper.js', 'js/payment-safe.js']) vm.runInContext(read(f), w, { filename: f });
+    for (const f of ['js/bono-sessions-helper.js', 'js/app-core.js', 'js/bonos-history-helper.js', 'js/payment-safe.js', 'js/voucher-safe.js']) vm.runInContext(read(f), w, { filename: f });
     w.getMesachefFirestore = () => null;
     return w;
 }
@@ -138,6 +139,52 @@ const test = async (name, fn) => {
         assert.ok(!reconcile.last.mismatch);
     });
 
+    // Rvado: solo cuentan las citas por llegar del propio servicio
+    await test('Rvado: próxima cita del servicio, sin pasadas ni validaciones a mano', async () => {
+        const { nextBookingForItem: next } = require('../js/bono-sessions-helper.js');
+        const now = new Date('2027-01-13T12:00');
+        const spa = { name: "Circuito spa - 60'", space: 'spa' }, menu = { name: 'Menú en Restaurante', space: 'Restaurante' };
+        const cita = (fecha, hora, extra) => ({ id: fecha + hora, _col: 'reservas_spa', servicio: 'Circuito Spa', fecha, hora, status: 'confirmada', ...extra });
+        const list = [cita('2027-03-01', '10:00'), cita('2027-02-01', '11:00'), cita('2027-01-13', '10:00'), cita('2027-01-20', '10:00', { status: 'anulada' }), cita('2027-01-21', '10:00', { _col: 'internal' })];
+        assert.equal(next(spa, [spa, menu], list, now).fecha, '2027-02-01');
+        assert.equal(next(menu, [spa, menu], list, now), null);
+        assert.equal(next(spa, [spa], [list[2]], now), null);
+        assert.equal(next(spa, [spa], [cita('2027-01-13', '')], now).fecha, '2027-01-13');
+    });
+    // Bono con varios servicios guardado con total 1: el servicio libre se puede reservar, sin regalar sesiones
+    await test('bono de varios servicios: admite el que queda libre y nada más', async () => {
+        const { bookableTotal: total } = require('../js/bono-sessions-helper.js');
+        const item = (name, used, space = 'spa') => ({ name, space, sessions: 1, used });
+        const bono = (usadas, items, extra) => ({ sesiones_totales: 1, sesiones_usadas: usadas, estado: 'partially', items_desglosados: items, ...extra });
+        const pack = [item('Circuito spa  - 60′', 0), item('Menú en Restaurante', 1, 'restaurante')];
+        assert.equal(total(bono(1, pack), 'Circuito spa - 60′'), 2);
+        assert.equal(total(bono(1, pack), 'Masaje Relax'), 1);
+        assert.equal(total(bono(1, pack, { estado: 'completed' }), 'Circuito spa - 60′'), 1);
+        assert.equal(total(bono(1, [item('Circuito spa - 60′', 0), item('Menú', 0)]), 'Circuito spa - 60′'), 1); // uso sin justificar
+        assert.equal(total(bono(2, [item('Circuito spa - 60′', 1), item('Menú', 1)]), 'Circuito spa - 60′'), 1);
+        assert.equal(total({ sesiones_totales: 5, sesiones_usadas: 5, estado: 'partially', items_desglosados: [{ name: 'Masaje', sessions: 5, used: 5 }] }, 'Masaje'), 5);
+    });
+    await test('anular la cita de restaurante devuelve su sesión una sola vez', async () => {
+        const data = {
+            reservas_restaurante: {
+                R1: { bono: 'B1', origen: 'bono', external_id: 'M1', status: 'confirmada' },
+                R2: { bono: 'B1', origen: 'restaurante', estado: 'finalizada' },
+                R3: { bono: 'B1', origen: 'bono', external_id: 'OTRA', status: 'confirmada' }
+            },
+            spa_vouchers: { B1: { sesiones_totales: 1, sesiones_usadas: 2, estado: 'completed', items_desglosados: [
+                { name: 'Circuito spa', sessions: 1, used: 1 },
+                { name: 'Menú', sessions: 1, used: 1, lastReservationId: 'M1', validations: [{ source: 'mesachef', external_id: 'M1' }] }] } }
+        };
+        const db = makeDb(data), w = makeWindow(db);
+        const first = await w.VoucherSafe.cancelRestaurantBooking(db, 'R1');
+        const second = await w.VoucherSafe.cancelRestaurantBooking(db, 'R1');
+        const b = data.spa_vouchers.B1;
+        assert.deepEqual([first.changed, second.changed, data.reservas_restaurante.R1.status], [true, false, 'anulada']);
+        assert.deepEqual([b.sesiones_usadas, b.estado, b.items_desglosados[0].used, b.items_desglosados[1].used, b.items_desglosados[1].validations.length], [1, 'partially', 1, 0, 0]);
+        await assert.rejects(w.VoucherSafe.cancelRestaurantBooking(db, 'R2'), /MesaChef/);
+        await assert.rejects(w.VoucherSafe.cancelRestaurantBooking(db, 'R3'), /No se encuentra/);
+        assert.equal(data.reservas_restaurante.R3.status, 'confirmada');
+    });
     // MesaChef: lo que no llega se avisa; una reserva normal del spa no molesta
     const mesachef = async (ok, action, opts) => {
         const w = makeWindow(makeDb({ reservas_restaurante: {} }, opts));

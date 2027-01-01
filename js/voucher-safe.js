@@ -137,8 +137,37 @@
                 items.forEach(giveBack);
             }
             updates.items_desglosados = items;
+            // El total guardado puede ser menor que los servicios del bono: manda el desglose
+            if (updates.estado === 'completed' && root.BonoSessionsHelper?.bookableTotal
+                && root.BonoSessionsHelper.bookableTotal({ ...v, ...updates, estado: '' }) > used) updates.estado = 'partially';
         }
         return { updates, used };
+    }
+
+    /** Devuelve la sesión del servicio de restaurante al que corresponde esa cita de MesaChef. */
+    function computeRestaurantRefund(v, externalId) {
+        if (isMonedero(v)) return { monedero: true };
+        const items = getItems(v);
+        const isMine = val => Boolean(val) && val.external_id === externalId;
+        const item = items.find(it => Array.isArray(it.validations) && it.validations.some(isMine))
+            || items.find(it => it.lastReservationId === externalId);
+        if (!item || itemUsed(item) <= 0) throw new Error('No se encuentra en el bono el servicio de esa cita.');
+        addUse(item, -1);
+        if (Array.isArray(item.validations)) item.validations = item.validations.filter(val => !isMine(val));
+        if (item.lastReservationId === externalId) { delete item.lastReservationId; delete item.lastReservationDate; }
+        item.isComplete = false;
+        const used = Math.max(0, (parseInt(v.sesiones_usadas, 10) || 0) - 1);
+        const estado = String(v.estado || '').toLowerCase().trim();
+        return {
+            used,
+            updates: {
+                items_desglosados: items,
+                sesiones_usadas: used,
+                estado: ['expired', 'caducado', ...OFF_STATES].includes(estado) ? v.estado : (used === 0 ? 'pending' : 'partially'),
+                last_updated: new Date().toISOString(),
+                manual_update: true
+            }
+        };
     }
 
     const countOf = n => Math.max(0, parseInt(n, 10) || 0);
@@ -306,6 +335,26 @@
         return { ...claim, fields };
     }
 
+    /**
+     * Anula una cita de restaurante hecha con el bono y le devuelve su sesión. Si no se puede devolver, la cita
+     * sigue en pie. El aviso a MesaChef lo hace quien llama.
+     */
+    async function cancelRestaurantBooking(db, id) {
+        const ref = db.collection('reservas_restaurante').doc(id);
+        const snap = await ref.get();
+        const before = snap.exists ? snap.data() : null;
+        if (!before || !voucherOf(before) || !before.external_id) throw new Error('Esta cita no se hizo desde el bono. Anúlala en MesaChef.');
+        const claim = await claimStatus(db, 'reservas_restaurante', id, 'anulada', { cancelled_at: new Date().toISOString() });
+        if (!claim.changed) return claim;
+        try {
+            await updateVoucher(db, voucherOf(claim.data), v => computeRestaurantRefund(v, claim.data.external_id));
+        } catch (err) {
+            await ref.update({ status: claim.data.status || 'confirmada' });
+            throw err;
+        }
+        return claim;
+    }
+
     /** Borrado definitivo: devuelve el bono solo si la reserva seguía activa. */
     async function deleteReservation(db, coll, id) {
         const ref = db.collection(coll).doc(id);
@@ -434,7 +483,7 @@
 
     const api = {
         updateVoucher, computeConsume, computeConsumePack, computeRefund, isActive, sessionsOf, claimStatus, release, releasePack,
-        reactivateReservation, deleteReservation, settleMonedero, undoMonedero, settleSessions, settlePackMonedero, settlePackSessions
+        reactivateReservation, cancelRestaurantBooking, deleteReservation, settleMonedero, undoMonedero, settleSessions, settlePackMonedero, settlePackSessions
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     root.VoucherSafe = api;

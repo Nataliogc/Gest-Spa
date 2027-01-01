@@ -411,6 +411,13 @@ async function renderVoucherHistory(bonoCode, internalValidations = []) {
             }
 
             if (isRestaurant) {
+                // Solo las hechas desde el bono: las demás las lleva su propia reserva o MesaChef
+                const canCancel = !isPast && !res._isLocal && res._col === 'reservas_restaurante' && res.origen === 'bono' && Boolean(res.external_id);
+                const cancelBtn = canCancel
+                    ? `<button type="button" onclick="event.stopPropagation(); cancelRestaurantFromVoucher('${safeId}')" title="Anular esta cita y devolver la sesión al bono"
+                            style="background:#fef2f2; color:#b91c1c; border:1px solid #fecaca; font-size:0.72rem; font-weight:700; padding:4px 10px; border-radius:6px; cursor:pointer;">
+                            <i class="fas fa-ban"></i> Anular
+                       </button>` : '';
                 const detailText = `RESERVA DE RESTAURANTE\n--------------------------------\nID: ${displayId}\nFecha: ${dateFormatted} - ${res.hora || ''}h\nServicio: ${res.servicio}\nPax: ${res.pax}\nCliente: ${res.cliente || res.nombre || '-'}`;
                 return `
                     <div onclick="alert(${JSON.stringify(detailText).replace(/"/g, '&quot;')})"
@@ -427,6 +434,7 @@ async function renderVoucherHistory(bonoCode, internalValidations = []) {
                         </div>
                         <div style="display:flex; align-items:center; gap:8px;">
                             ${statusPill}
+                            ${cancelBtn}
                         </div>
                     </div>`;
             }

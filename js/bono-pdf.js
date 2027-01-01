@@ -340,8 +340,10 @@ async function descargarBonoPDF(codigoBono, mensajePersonalizado, itemsOverride 
 
         if (!bono) throw new Error(`Bono ${codigoBono} no encontrado en local ni en la nube`);
         let fechaCompra = parseFechaSegura(bono.fecha_compra || bono.fecha);
-        const fechaValidez = new Date(fechaCompra);
+        // Si la validez se ha cambiado en la ficha, el PDF lleva esa misma fecha
+        let fechaValidez = new Date(fechaCompra);
         fechaValidez.setFullYear(fechaValidez.getFullYear() + 1);
+        if (bono.fecha_validez) fechaValidez = parseFechaSegura(bono.fecha_validez);
         const validoHasta = fechaValidez.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' });
 
         if (bono.tipo_bono === 'monedero' || bono.es_monedero === true) {

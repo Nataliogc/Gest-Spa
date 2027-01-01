@@ -124,6 +124,31 @@
         }, 0);
     }
 
+    /**
+     * Sesiones que admite el bono al reservar. Hay bonos con varios servicios guardados con un total menor
+     * (un pack vendido se anota como 1). Si ese total ya está gastado pero el desglose justifica todo lo usado
+     * y el servicio pedido sigue libre, se admite. Un bono ya canjeado o anulado no se reabre.
+     */
+    function bookableTotal(voucher, serviceName = '', { pack = false } = {}) {
+        const v = voucher || {};
+        const count = (...vals) => Math.max(0, parseInt(vals.find(x => x !== undefined && x !== null), 10) || 0);
+        const total = count(v.sesiones_totales || v.sesiones_total) || 1;
+        const used = count(v.sesiones_usadas);
+        if (!pack && used < total) return total;
+        if (/^(completed|canjeado|agotado|anulad[oa]|cancel\w*|expired|caducado)$/.test(normalizeText(v.estado))) return total;
+        const raw = Array.isArray(v.items_desglosados) ? v.items_desglosados : (Array.isArray(v.desglosados) ? v.desglosados : []);
+        const usedOf = it => count(it.used, it.usadas);
+        if (raw.reduce((sum, it) => sum + usedOf(it), 0) < used) return total;
+        const wanted = normalizeText(serviceName);
+        const free = raw.filter(it => {
+            if (isComplementVoucherItem(it)) return false;
+            const name = normalizeText(it.name || it.nombre || it.producto);
+            if (wanted) return Boolean(name) && (name.includes(wanted) || wanted.includes(name));
+            return !/rest|hotel|gim|gym/.test(normalizeText(it.space)) && !/restaurante|men[uú]|alojamiento/.test(name);
+        }).reduce((sum, it) => sum + Math.max(0, (count(it.sessions, it.sesiones, it.total) || 1) - usedOf(it)), 0);
+        return free > 0 ? Math.max(total, used + free) : total;
+    }
+
     function redistributeSessionsAcrossItems(items = [], targetTotal = 1) {
         if (!Array.isArray(items) || items.length === 0) return [];
         const cloned = items.map(it => ({ ...it }));
@@ -342,6 +367,15 @@
         };
     }
 
+    /** Próxima cita pendiente de este servicio del bono, o null. Las validaciones a mano no son citas. */
+    function nextBookingForItem(item, items = [], reservations = [], now = new Date()) {
+        const massageItems = (items || []).filter(it => !isComplementVoucherItem(it) && String(it.name || it.nombre || '').toLowerCase().includes('masaje')).length;
+        const startOf = r => new Date(`${String(r.fecha || '').slice(0, 10)}T${/^\d{2}:\d{2}/.test(r.hora || '') ? r.hora.slice(0, 5) : '23:59'}`);
+        return matchReservationsForVoucherItem(item, reservations, { allowGenericMassageFallback: massageItems === 1 }).dedupedReservations
+            .filter(r => r._col !== 'internal' && r.status !== 'no_show' && startOf(r) >= now)
+            .sort((a, b) => startOf(a) - startOf(b))[0] || null;
+    }
+
     function reconcileVoucherUsageFromHistory(voucher, activeReservations = []) {
         const v = voucher && typeof voucher === 'object' ? voucher : {};
         const code = String(v.bono || v.codigo || '').trim();
@@ -499,11 +533,13 @@
         findCatalogMatchForSessionDetection,
         calculateItemSessions,
         sumReservableItemSessions,
+        bookableTotal,
         redistributeSessionsAcrossItems,
         dedupeChildReservationsForItem,
         isMultiItemCartVoucher,
         computeVoucherDeltaOnEdit,
         matchReservationsForVoucherItem,
+        nextBookingForItem,
         reconcileVoucherUsageFromHistory
     };
 

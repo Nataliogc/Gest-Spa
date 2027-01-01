@@ -8,7 +8,7 @@ Este documento mantiene el **control de versión única y global** para todo el 
 
 | Parámetro | Valor Actual |
 | :--- | :--- |
-| **Versión Global del Sistema** | **`v2.4.11`** |
+| **Versión Global del Sistema** | **`v2.4.12`** |
 | **Fecha de Última Actualización** | **01/01/2027** |
 | **Estado General** | Operativo en Producción |
 
@@ -47,6 +47,11 @@ Cualquier cambio en los siguientes módulos impacta en la versión global:
 ---
 
 ## 📝 Historial Unificado de Versiones
+
+### [v2.4.12] - 01/01/2027
+- **Tipo:** PATCH
+- **Archivos:** `.firebase/hosting..cache`, `bonos.html`, `js/app-core.js`, `js/asistente.js`, `js/bono-pdf.js`, `js/bono-sessions-helper.js`, `js/bonos-history-helper.js`, `js/bonos.js`, `js/voucher-safe.js`, `reservas-salas.html`, `reservas-spa.html`, `reservas.html`, `scripts/test-data-loss.js`, `vision-general.html`
+- **Descripción:** bonos cobrados cerrados a cambios, anular la cita del restaurante, falso bono agotado, Rvado y Reenviar al cliente
 
 ### [v2.4.11] - 01/01/2027
 - **Tipo:** PATCH

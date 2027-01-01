@@ -25,8 +25,12 @@
         [/sala nunca se puede reservar un circuito/i, 'Haz la reserva del circuito en la pantalla Spa. Aquí puedes sumarlo a un masaje con "+ Añadir Circuito Spa".'],
         [/requiere sala/i, 'Cambia la Sala por la que te indico arriba y vuelve a guardar.'],
         [/ya se devolvi[oó] al monedero/i, 'Abre primero el servicio que te indico y reactívalo. Después podrás reactivar este.'],
-        [/servicios o saldo usados/i, 'Este bono ya tiene citas o saldo gastado. Si hay que anularlo, anula antes sus citas.'],
+        [/no se puede recalcular/i, 'El precio y los servicios se quedan como se vendieron. Si el cliente quiere algo más, véndeselo en un bono nuevo.'],
+        [/no se pueden cambiar sus servicios/i, 'Cierra la ficha sin guardar y vuelve a abrirla: el bono sigue como estaba. Si el cliente quiere algo más, véndeselo en un bono nuevo.'],
+        [/no se puede quitar del bono/i, 'Cierra la ficha sin guardar y vuelve a abrirla: el bono sigue como estaba. Si tiene una cita, anúlala en «Historial de reservas». Si se vendió por error, consulta con la persona responsable.'],
+        [/servicios o saldo usados/i, 'Este bono ya tiene citas o saldo gastado. Si hay que anularlo, anula antes sus citas en «Historial de reservas»: pulsa la del spa o la sala, y en la del restaurante usa su botón «Anular».'],
         [/anular un bono caducado/i, 'El bono ya ha caducado y no hace falta anularlo.'],
+        [/bono ya se ha usado entero|no le queda saldo/i, 'Ya no queda nada que enviar. En su ficha, el historial muestra cuándo se gastó.'],
         [/bono ya est[aá] completo|ya ha sido canjeado/i, 'No le quedan sesiones. Mira el Historial de reservas de la ficha para ver cuándo se usaron.'],
         [/guardar la reserva para registrar/i, 'Pulsa GUARDAR RESERVA. Después vuelve a abrir la cita y registra el cobro.'],
         [/extras personalizados/i, 'Escribe el nombre del extra que has añadido, o quítalo.'],
@@ -66,7 +70,7 @@
     const DEFAULT_HELP = 'Inténtalo otra vez. Si se repite, avisa a la persona responsable y enséñale este mensaje.';
 
     // Avisos de que falta un dato: no basta con un mensaje que desaparece solo
-    const MISSING = /^(⚠️ )?(no se puede|el bono ya est[aá]|este servicio ya ha sido|añade al menos|debes indicar|escribe|indica|introduce|por favor, introduce|primero selecciona|selecciona|el tel[eé]fono es obligatorio|el c[oó]digo no puede)/i;
+    const MISSING = /no se puede quitar|no se pueden cambiar sus|no se encuentra en mesachef|^(⚠️ )?(no se puede|el bono ya est[aá]|este servicio ya ha sido|añade al menos|debes indicar|escribe|indica|introduce|por favor, introduce|primero selecciona|selecciona|el tel[eé]fono es obligatorio|el c[oó]digo no puede)/i;
 
     const GUIDES = {
         venta: ['Vender un bono regalo', [
