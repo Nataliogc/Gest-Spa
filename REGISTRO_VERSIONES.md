@@ -8,8 +8,8 @@ Este documento mantiene el **control de versión única y global** para todo el 
 
 | Parámetro | Valor Actual |
 | :--- | :--- |
-| **Versión Global del Sistema** | **`v2.4.4`** |
-| **Fecha de Última Actualización** | **28/12/2026** |
+| **Versión Global del Sistema** | **`v2.4.5`** |
+| **Fecha de Última Actualización** | **01/01/2027** |
 | **Estado General** | Operativo en Producción |
 
 ---
@@ -47,6 +47,11 @@ Cualquier cambio en los siguientes módulos impacta en la versión global:
 ---
 
 ## 📝 Historial Unificado de Versiones
+
+### [v2.4.5] - 01/01/2027
+- **Tipo:** PATCH
+- **Archivos:** `Gest-Spa-v2.3.100.zip`, `bonos_exc_loc_pendientes.csv`, `firebase.json`
+- **Descripción:** Limpieza de archivos que no forman parte de la aplicación y ajuste de los archivos que se publican en Firebase Hosting
 
 ### [v2.4.4] - 28/12/2026
 - **Tipo:** PATCH

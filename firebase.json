@@ -15,7 +15,20 @@
       "*.sh",
       "*.txt",
       "package.json",
-      "package-lock.json"
+      "package-lock.json",
+      "*.csv",
+      "*.zip",
+      "*.php",
+      "admin-tools.html",
+      "auditoria-reservas.html",
+      "dashboard-metricas.html",
+      "debug-precios-spa.html",
+      "diagnostico-bonos.html",
+      "fix-catalog-wc-ids.html",
+      "migracion-bonos-woo.html",
+      "monitor-rendimiento.html",
+      "recuperar-limbo.html",
+      "wc-diagnostico.html"
     ],
     "predeploy": [
       "node scripts/sync-manual.js"
