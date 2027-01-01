@@ -8,7 +8,7 @@ Este documento mantiene el **control de versión única y global** para todo el 
 
 | Parámetro | Valor Actual |
 | :--- | :--- |
-| **Versión Global del Sistema** | **`v2.4.8`** |
+| **Versión Global del Sistema** | **`v2.4.9`** |
 | **Fecha de Última Actualización** | **01/01/2027** |
 | **Estado General** | Operativo en Producción |
 
@@ -47,6 +47,11 @@ Cualquier cambio en los siguientes módulos impacta en la versión global:
 ---
 
 ## 📝 Historial Unificado de Versiones
+
+### [v2.4.9] - 01/01/2027
+- **Tipo:** PATCH
+- **Archivos:** `.firebase/hosting..cache`, `bonos.html`, `configuracion.html`, `disponibilidad-terapeutas.html`, `js/asistente.js`, `js/bonos.js`, `reservas-salas.html`, `reservas-spa.html`, `reservas.html`, `vision-general.html`, `js/puesto.js`, `scripts/test-puesto-hotel.js`
+- **Descripción:** puesto de hotel con sus tres orígenes, ficha del bono corregida y ayuda de Lola según la reserva
 
 ### [v2.4.8] - 01/01/2027
 - **Tipo:** PATCH

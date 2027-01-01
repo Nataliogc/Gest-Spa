@@ -434,7 +434,7 @@ console.log('--- TEST: BONO SESSIONS HELPER, NO DOUBLE DEDUCTION & INCLUDED SPA 
     }
 
     const bonosHtml = fs.readFileSync(path.join(rootDir, 'bonos.html'), 'utf8');
-    assert(bonosHtml.includes('bonos.js?v=2.4.6'), 'bonos.html must load bonos.js?v=2.4.6');
+    assert(bonosHtml.includes('bonos.js?v=2.4.9'), 'bonos.html must load bonos.js?v=2.4.9');
 
     for (const bookingFile of ['reservas-salas.html', 'reservas-spa.html', 'reservas.html']) {
         const html = fs.readFileSync(path.join(rootDir, bookingFile), 'utf8');

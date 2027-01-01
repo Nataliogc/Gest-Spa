@@ -3756,6 +3756,14 @@ async function openVoucherManagement(code) {
         // Indicador sutil de "verificando..."
         titleEl.style.opacity = "0.7";
     }
+    // Hasta que termine de cargar no se enseñan datos de fábrica ni los del bono anterior
+    state.openVoucher = null;
+    state.voucherUsageMismatch = null;
+    const loadingBadge = document.getElementById("vm-status-badge");
+    loadingBadge.textContent = 'CARGANDO…';
+    loadingBadge.className = 'st-badge st-pending';
+    document.getElementById("vm-cat-price").textContent = '…';
+    document.getElementById("vm-recalculate-btn").style.display = 'none';
 
     // --- LÓGICA DE PRODUCCIÓN: SIEMPRE VERIFICAR DATOS FRESCOS ---
     // Esto garantiza que si se acaba de migrar un bono, el modal lo vea bien
@@ -4912,69 +4920,16 @@ async function openVoucherManagement(code) {
             sesiones_totales: finalDisplaySessions
         };
         const rec = window.BonoSessionsHelper.reconcileVoucherUsageFromHistory(voucherSnapshotForReconcile, history || []);
-        state.editingVoucherItems = rec.items;
-        detectedServices = rec.items;
-
-        const usedFieldEl = document.getElementById("vm-sesiones-usadas");
-        if (usedFieldEl) usedFieldEl.value = rec.used;
-        v.sesiones_usadas = rec.used;
-        v.estado = rec.estado;
-        if (rec.itemsChanged) v.items_desglosados = rec.items;
-
-        if (rec.reconciled) {
-            const voucherCode = v.bono || v.codigo || code;
-            const docId = v.id || voucherCode;
-            const trimmedVoucherCode = String(voucherCode || '').trim();
-            const stateIdx = state.bonos.findIndex(b => (b.bono || b.codigo) === voucherCode || String(b.bono || b.codigo || '').trim() === trimmedVoucherCode);
-            const cleanItemsForSave = rec.itemsChanged ? cleanUndefined(rec.items) : undefined;
-            const firestoreUpdates = {
-                sesiones_usadas: rec.used,
-                estado: rec.estado,
-                last_updated: new Date().toISOString()
-            };
-            if (cleanItemsForSave) {
-                firestoreUpdates.items_desglosados = cleanItemsForSave;
-            }
-            if (stateIdx !== -1) {
-                state.bonos[stateIdx] = {
-                    ...state.bonos[stateIdx],
-                    sesiones_usadas: rec.used,
-                    estado: rec.estado,
-                    ...(cleanItemsForSave ? { items_desglosados: cleanItemsForSave } : {})
-                };
-            }
-
-            try {
-                if (typeof db !== 'undefined' && docId) {
-                    await db.collection('spa_vouchers').doc(docId).update(firestoreUpdates);
-                }
-                if (window.apiLocal) {
-                    await apiLocal.saveBono({
-                        ...v,
-                        sesiones_usadas: rec.used,
-                        estado: rec.estado,
-                        ...(cleanItemsForSave ? { items_desglosados: cleanItemsForSave } : {}),
-                        syncStatus: 'synced'
-                    });
-                }
-            } catch (reconcileErr) {
-                console.warn('[BONO] No se pudo persistir reconciliación automática:', reconcileErr);
-            }
-
-            if (rec.used === 0 && (!history || history.length === 0)) {
-                const histContent = document.getElementById("vm-history-content");
-                if (histContent) {
-                    histContent.innerHTML = `
-                        <div style="font-size: 0.82rem; color: #94a3b8; background: #fff; font-style: italic; padding: 14px; border: 1px dashed #cbd5e1; border-radius: 8px; text-align: center;">
-                            <i class="fas fa-calendar-times" style="margin-right: 6px; opacity: 0.7;"></i> No hay reservas registradas todavía para este bono.
-                        </div>`;
-                }
-            }
-
-            if (typeof renderBonosFromState === 'function') renderBonosFromState();
-            if (typeof showToast === 'function' && (rec.used < rec.previousUsed || rec.itemsChanged)) {
-                showToast(`✅ Sesiones sincronizadas con el historial real (${rec.previousUsed} → ${rec.used}). Ya puedes reservar.`, 'success');
-            }
+        const usedOf = it => parseInt(it?.used ?? it?.usadas, 10) || 0;
+        const before = voucherSnapshotForReconcile.items_desglosados || [];
+        const lowersUsage = rec.used < rec.previousUsed || before.some((it, i) => usedOf(it) > usedOf(rec.items[i]));
+        if (lowersUsage) {
+            // Hay más sesiones gastadas que citas: no se devuelven solas, lo decide una persona
+            state.voucherUsageMismatch = { used: rec.previousUsed, found: (history || []).length };
+        } else {
+            // Solo en pantalla: abrir la ficha no escribe en la base de datos
+            state.editingVoucherItems = rec.items;
+            document.getElementById("vm-sesiones-usadas").value = rec.used;
         }
     } else {
         if (hasHistoryLoaded && history && history.length > 0) {
@@ -5194,9 +5149,79 @@ async function openVoucherManagement(code) {
     if (typeof window.updatePriceBadge === 'function') {
         window.updatePriceBadge();
     }
-
-
+    state.openVoucher = v;
 }
+
+// Pasos de Lola para el bono que está abierto
+window.lolaGuias = {
+    bonos: () => {
+        const code = document.getElementById("vm-code").value;
+        const v = state.openVoucher;
+        if (!v) return ['Abriendo el bono', ['Espera a que termine de cargar y vuelve a pulsarme.']];
+
+        const euros = n => `${(parseFloat(n) || 0).toFixed(2).replace('.', ',')} €`;
+        const title = `Bono ${code}`;
+        const status = String(v.estado || '').toLowerCase();
+        const expiry = getVoucherExpiryDate(v);
+        const expiryText = expiry && !isNaN(expiry) ? expiry.toLocaleDateString('es-ES') : '';
+
+        if (['anulado', 'cancelled', 'cancelado'].includes(status)) {
+            return [title, ['No se puede reservar con él.', 'Si se anuló por error, consulta con la persona responsable y pulsa "Reactivar", arriba.'], 'Este bono está anulado.'];
+        }
+
+        const payment = typeof SpaPaymentControl !== 'undefined' ? SpaPaymentControl.normalizePaymentFields(v) : v;
+        const debt = parseFloat(payment.importe_pendiente) || 0;
+        const steps = [];
+        const expired = ['expired', 'caducado'].includes(status) || checkVoucherExpiry(v);
+
+        if (isMonederoVoucher(v)) {
+            const balance = normalizeVoucher(v).saldoDisponible;
+            const summary = `Es un monedero. Le quedan ${euros(balance)}.`;
+            if (expired) return [title, ['Consulta con la persona responsable antes de decirle nada al cliente.'], `${summary} Caducó el ${expiryText}.`];
+            if (debt > 0) steps.push(`Faltan ${euros(debt)} por cobrar. Regístralo en "Pago del bono".`);
+            if (balance > 0) steps.push('Pulsa "Reservar Cita con Monedero". El importe se descuenta al guardar la cita.', 'Si el saldo no llega, el cliente paga la diferencia.');
+            else steps.push('No queda saldo. Si el cliente quiere añadir dinero, pulsa "Recargar".');
+            return [title, steps, summary];
+        }
+
+        const isComplement = it => Boolean(window.BonoSessionsHelper?.isComplementVoucherItem?.(it));
+        const items = state.editingVoucherItems || [];
+        const services = items.filter(it => !isComplement(it));
+        const left = it => Math.max(0, (parseInt(it.sessions, 10) || 1) - (parseInt(it.used, 10) || 0));
+        const pending = services.filter(it => left(it) > 0);
+        const extras = items.filter(it => isComplement(it) && !it.consumido);
+        const finished = services.length > 0 ? pending.length === 0 : status === 'completed';
+        const started = services.some(it => (parseInt(it.used, 10) || 0) > 0);
+        const pax = parseInt(document.getElementById("vm-pax-sesion").value, 10) || 1;
+
+        const summary = [
+            `${services.length > 1 ? `Incluye ${services.length} servicios` : 'Es un bono'} para ${pax} ${pax > 1 ? 'personas' : 'persona'}.`,
+            debt > 0 ? `Faltan ${euros(debt)} por cobrar.` : 'Está pagado.',
+            finished ? 'Ya se ha usado entero.' : (started ? 'Se ha usado en parte.' : 'Todavía no se ha usado.'),
+            expiryText ? `${expired ? 'Caducó' : 'Caduca'} el ${expiryText}.` : ''
+        ].filter(Boolean).join(' ');
+
+        if (finished) {
+            steps.push('No le quedan sesiones. En "Historial de reservas" puedes ver cuándo se gastaron.');
+        } else if (expired) {
+            steps.push('No se puede reservar con él. Consulta con la persona responsable antes de decirle nada al cliente.');
+        } else {
+            if (debt > 0) steps.push('Registra primero el cobro en "Pago del bono".');
+            const fullPack = document.querySelector('#vm-items-container [onclick^="goToPackReservation"]');
+            if (fullPack) steps.push('Si el cliente viene a todo en la misma visita, pulsa "Reservar Pack Completo".');
+            const names = pending.slice(0, 4).map(it => `${it.name}${left(it) > 1 ? ` (quedan ${left(it)})` : ''}`).join(', ');
+            if (names) steps.push(`${fullPack ? 'Si viene en días distintos, usa' : 'Para dar cita, usa'} el botón de cada servicio pendiente: ${names}.`);
+            steps.push('No descuentes nada a mano: la sesión se descuenta sola al guardar la cita.');
+        }
+        if (extras.length > 0) steps.push(`Cuando entregues ${extras.map(it => it.name).join(', ')}, pulsa "Consumir".`);
+        if (!finished && !expired && !started) steps.push('Si es para regalar, escribe la dedicatoria en "Mensaje regalo", guarda los cambios y pulsa "Descargar PDF".');
+        if (state.voucherUsageMismatch) {
+            const { used, found } = state.voucherUsageMismatch;
+            steps.unshift(`Ojo: constan ${used} sesiones usadas y solo encuentro ${found} ${found === 1 ? 'cita' : 'citas'}. Pregunta a la persona responsable antes de reservar.`);
+        }
+        return [title, steps, summary];
+    }
+};
 
 function closeVoucherModal() {
     const modal = document.getElementById("voucher-modal");

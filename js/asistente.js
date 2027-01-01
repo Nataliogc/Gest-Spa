@@ -15,6 +15,28 @@
 
     // Primer texto que coincide: qué significa y qué hacer
     const HELP = [
+        [/solo l[oa]s? gestiona la recepci[oó]n del spa/i, 'Avisa a la recepción del spa para que lo haga desde su ordenador.'],
+        [/coincide con la de/i, 'Hay dos citas en la misma sala a la misma hora. Abre una de ellas y cambia la hora o la sala.'],
+        [/no lleg[oó] a guardarse/i, 'Búscala en la agenda de ese día y comprueba con el cliente que la hora es correcta.'],
+        [/credenciales|configuraci[oó]n de tienda/i, 'La conexión con la tienda no está configurada. Avisa a la persona responsable.'],
+        [/conexi[oó]n con la tienda|en la tienda|en woocommerce|desde woocommerce|formato de respuesta/i, 'La tienda online no ha dado el dato. Comprueba el número del pedido y prueba otra vez en unos minutos.'],
+        [/sala nunca se puede reservar un circuito/i, 'Haz la reserva del circuito en la pantalla Spa. Aquí puedes sumarlo a un masaje con "+ Añadir Circuito Spa".'],
+        [/requiere sala/i, 'Cambia la Sala por la que te indico arriba y vuelve a guardar.'],
+        [/ya se devolvi[oó] al monedero/i, 'Abre primero el servicio que te indico y reactívalo. Después podrás reactivar este.'],
+        [/servicios o saldo usados/i, 'Este bono ya tiene citas o saldo gastado. Si hay que anularlo, anula antes sus citas.'],
+        [/anular un bono caducado/i, 'El bono ya ha caducado y no hace falta anularlo.'],
+        [/bono ya est[aá] completo|ya ha sido canjeado/i, 'No le quedan sesiones. Mira el Historial de reservas de la ficha para ver cuándo se usaron.'],
+        [/guardar la reserva para registrar/i, 'Pulsa GUARDAR RESERVA. Después vuelve a abrir la cita y registra el cobro.'],
+        [/extras personalizados/i, 'Escribe el nombre del extra que has añadido, o quítalo.'],
+        [/hora de fin/i, 'Pon una hora de fin más tarde que la de inicio.'],
+        [/importe (no v[aá]lido|inv[aá]lido)/i, 'Escribe una cantidad mayor que 0, solo con números.'],
+        [/m[aá]ximo permitido/i, 'Baja el número de personas hasta ese máximo.'],
+        [/rellena todos los campos|completa todos los campos/i, 'Hay casillas vacías. Rellénalas y vuelve a pulsar el botón.'],
+        [/c[oó]digo no puede/i, 'Escribe un número de bono con letras, números y guiones.'],
+        [/excel/i, 'Comprueba que es el archivo correcto y que tiene datos.'],
+        [/en el cat[aá]logo/i, 'Elige el servicio en la lista que aparece al escribir, sin teclear el nombre entero.'],
+        [/reserva en la base de datos|localizar la reserva|encontr[oó] el documento/i, 'Puede que otra persona la haya movido o borrado. Actualiza la pantalla y búscala de nuevo.'],
+        [/servicio es obligatorio|un servicio del pack/i, 'Pulsa "Buscar servicio" y elige uno de la lista.'],
         [/forma de pago/i, 'Pulsa Tarjeta, Efectivo o TPV Virtual según cómo pague el cliente, y vuelve a crear el bono.'],
         [/al menos un producto|selecciona un producto/i, 'Busca el servicio, púlsalo en la lista y dale a "Añadir al Carrito". Tiene que aparecer a la derecha, en Contenido del Bono.'],
         [/selecciona un extra/i, 'Elige el extra en la lista y pulsa el botón +.'],
@@ -23,7 +45,7 @@
         [/monedero de todo el pack|anula el pack entero/i, 'El monedero pagó el pack completo, no cada servicio por separado.'],
         [/no se ha podido (descontar|devolver)|no se han podido (descontar|devolver)/i, 'La reserva está bien, pero el bono no se ha actualizado. Apunta el número del bono y avisa a la persona responsable para que lo corrija.'],
         [/offline|unavailable|conexi[oó]n|network|failed to fetch/i, 'Parece que no hay internet. Comprueba el wifi y vuelve a intentarlo. No cierres esta ficha: perderías lo escrito.'],
-        [/c[oó]digo de bono|bono introducido no existe|no se encuentra el bono/i, 'Revisa el número del bono: mira si sobra o falta alguna letra. Puedes buscarlo por el nombre del cliente en Bonos.'],
+        [/c[oó]digo de bono|bono introducido no existe|no se (encuentra|encontr[oó]) el bono|bono \S*\s?no encontrado/i, 'Revisa el número del bono: mira si sobra o falta alguna letra. Puedes buscarlo por el nombre del cliente en Bonos.'],
         [/no se pud(o|ieron) cargar|error al cargar|no existe$/i, 'No se ha podido abrir. Actualiza la pantalla y vuelve a intentarlo. Si sigue igual, avisa a la persona responsable.'],
         [/permission|insufficient/i, 'La aplicación no tiene permiso para hacer esto. Avisa a la persona responsable.'],
         [/ya no existe|cambiado de (sala|cabina)|not-found|no document to update/i, 'Otra persona ha movido o borrado esta reserva. Cierra la ficha, actualiza la pantalla y búscala de nuevo.'],
@@ -33,16 +55,16 @@
         [/cerrad[ao]/i, 'Este turno está cerrado. Elige otra hora o pide que lo abran.'],
         [/aforo|completo|ocupad[ao]/i, 'No queda sitio a esa hora. Prueba otra hora u otra sala.'],
         [/terapeutas? disponibles?/i, 'Nadie está libre a esa hora. Prueba otra hora o mira Disponibilidad de Terapeutas.'],
-        [/nombre/i, 'Falta el nombre. Escríbelo y vuelve a guardar.'],
+        [/nombre del cliente/i, 'Falta el nombre. Escríbelo y vuelve a guardar.'],
         [/tel[eé]fono/i, 'Falta el teléfono. Escríbelo y vuelve a guardar.'],
         [/motivo/i, 'Escribe por qué se aplica el descuento y vuelve a guardar.'],
         [/autorizad/i, 'Escribe quién ha autorizado la reserva gratuita y vuelve a guardar.'],
         [/obligatori|faltan datos|selecciona/i, 'Falta algún dato. Rellénalo y vuelve a guardar: lo demás sigue escrito.']
     ];
-    const DEFAULT_HELP = 'Lo que has escrito sigue en la pantalla. Revísalo e inténtalo otra vez. Si se repite, avisa a la persona responsable y enséñale este mensaje.';
+    const DEFAULT_HELP = 'Inténtalo otra vez. Si se repite, avisa a la persona responsable y enséñale este mensaje.';
 
     // Avisos de que falta un dato: no basta con un mensaje que desaparece solo
-    const MISSING = /^(añade al menos|debes indicar|escribe|indica|introduce|por favor, introduce|primero selecciona|selecciona|el tel[eé]fono es obligatorio|el c[oó]digo no puede)/i;
+    const MISSING = /^(⚠️ )?(no se puede|el bono ya est[aá]|este servicio ya ha sido|añade al menos|debes indicar|escribe|indica|introduce|por favor, introduce|primero selecciona|selecciona|el tel[eé]fono es obligatorio|el c[oó]digo no puede)/i;
 
     const GUIDES = {
         venta: ['Vender un bono regalo', [
@@ -61,20 +83,22 @@
             'Elige la forma de pago. Con TPV Virtual se crea un enlace para que pague el cliente.',
             'Crea el monedero. El cliente podrá gastar el saldo en varias visitas.'
         ]],
-        reservas: ['Hacer una reserva', [
-            'Elige el día y pulsa la hora libre que quiera el cliente.',
-            'Escribe el nombre y el teléfono, y elige el servicio.',
-            'En Origen, indica cómo paga. Si trae un bono, escribe su número.',
-            'Mira el aviso del bono: te dice si le quedan sesiones o saldo.',
-            'Guarda. Si falta algo, te diré qué es.',
-            'Para anular, abre la reserva y pulsa ANULAR. El bono recupera la sesión o el dinero.'
+        reservas: ['Usar la agenda', [
+            'Elige el día y pulsa una hora libre para hacer una reserva directa.',
+            'Si el cliente trae un bono, no empieces aquí: entra en Bonos, ábrelo y reserva desde su ficha.',
+            'Pulsa una reserva para verla, cambiarla, cobrarla o anularla.',
+            'Dentro de cada reserva, pulsa mi cara y te digo qué falta.'
         ]],
         bonos: ['Usar los bonos', [
             'Busca el bono por su número o por el nombre del cliente.',
             'Ábrelo para ver las sesiones gastadas, el saldo y las citas.',
-            'Reserva desde la ficha del bono: el número se rellena solo.',
-            'Si un bono de saldo no llega, el cliente paga la diferencia.',
-            'No cambies las sesiones a mano sin mirar antes el historial.'
+            'Dentro del bono, pulsa mi cara y te digo cómo está y qué puedes hacer.',
+            'Para vender uno nuevo, usa los botones de venta de arriba.'
+        ]],
+        bonosHotel: ['Consultar un bono', [
+            'Busca el bono por su número o por el nombre del cliente y ábrelo.',
+            'Desde el hotel puedes ver qué le queda y cuándo caduca.',
+            'Para vender, cambiar o reservar con un bono, avisa a la recepción del spa.'
         ]],
         planning: ['Usar esta pantalla', [
             'Pulsa un hueco libre para crear una cita.',
@@ -90,6 +114,91 @@
             'Aquí solo se consulta. Para cambiar algo, avisa a recepción.'
         ]]
     };
+
+    const visible = id => { const node = document.getElementById(id); return Boolean(node && node.offsetParent); };
+    const valueOf = (...ids) => ids.map(id => document.getElementById(id)).filter(Boolean).map(node => String(node.value || '').trim())[0] || '';
+
+    // Pasos para la reserva abierta: solo lo que falta, y según cómo paga el cliente
+    function bookingSteps() {
+        if (root.Puesto && root.Puesto.isBookingLocked()) {
+            return ['Reserva de la recepción del spa', [
+                'Esta reserva lleva un bono o una caja regalo.',
+                'Desde el hotel puedes verla, pero no cambiarla, cobrarla ni anularla.',
+                'Si el cliente quiere cambiar algo, avisa a la recepción del spa.'
+            ]];
+        }
+        const origin = valueOf('res-origen', 'res-origin') || 'particular';
+        const withVoucher = origin === 'bono';
+        const existing = Boolean(valueOf('form-id')) || /editar/i.test(document.getElementById('detail-title')?.textContent || '');
+        const inReservas = Boolean(document.getElementById('form-id'));
+
+        if (existing && visible('btn-reactivar')) {
+            return ['Reserva anulada', ['Si el cliente viene al final, pulsa REACTIVAR. Antes comprobaré que la hora sigue libre.',
+                ...(withVoucher ? ['Al reactivarla se vuelve a descontar del bono.'] : [])]];
+        }
+        if (existing) {
+            return ['Reserva ya guardada', [
+                'Para cambiar la hora, la sala o el servicio, modifícalo aquí y guarda.',
+                'No cambies el Origen sin comprobarlo: cambia el precio.',
+                ...((origin === 'particular' || origin === 'hotel_no_inc') && inReservas ? ['Para cobrar, usa "Control de pago".'] : []),
+                inReservas
+                    ? `Si el cliente no viene, pulsa ANULAR.${withVoucher ? ' El bono recupera la sesión o el dinero.' : ''}`
+                    : 'Eliminar borra la cita para siempre. Si el cliente no viene, es mejor anularla desde Reservas.'
+            ]];
+        }
+
+        const payHere = origin === 'particular' || origin === 'hotel_no_inc';
+        const steps = [];
+        if (withVoucher && !valueOf('res-bono')) {
+            return ['Reserva con bono', [
+                'Los bonos solo los gestiona la recepción del spa. Si estás en el hotel, avísales.',
+                'Las citas con bono no se empiezan aquí: cierra esta ventana y entra en Bonos.',
+                'Busca el bono y ábrelo.',
+                'Pulsa "Reservar" en el servicio que quiera el cliente. El número del bono se pone solo.'
+            ]];
+        }
+        if (origin === 'particular') {
+            steps.push('Mira primero el Origen, porque cambia el precio. Si está alojado en el hotel, elige "Hotel - Incluido" o "Hotel - NO Incluidos".');
+        } else if (origin === 'hotel_inc') {
+            steps.push('Comprueba que su estancia incluye el servicio. Si no lo incluye, cambia el Origen a "Hotel - NO Incluidos".');
+        } else if (origin === 'hotel_no_inc') {
+            steps.push('Comprueba que está alojado en el hotel: se le aplica la tarifa de hotel. Si no lo está, el Origen es "Particular".');
+        } else if (!withVoucher) {
+            steps.push('Este origen solo lo usa la recepción del spa. Si estás en el hotel, avísales.');
+        }
+        if (!valueOf('res-nombre', 'res-client')) steps.push('Escribe el nombre del cliente.');
+        if (!valueOf('res-tel', 'res-phone')) steps.push('Escribe su teléfono.');
+        if (visible('res-servicio-search') && !valueOf('res-servicio-search')) steps.push('Pulsa "Buscar servicio" y elige uno de la lista.');
+
+        let title = 'Reserva directa';
+        if (withVoucher) {
+            title = 'Reserva con bono';
+            steps.push('El bono ya está puesto: no cambies su número ni el origen.', 'Comprueba el día, la hora y el servicio.');
+        } else if (origin.startsWith('hotel')) {
+            title = 'Reserva de un cliente del hotel';
+            if (visible('res-hab') && !valueOf('res-hab')) steps.push('Escribe el número de habitación.');
+            steps.push(origin === 'hotel_inc' ? 'El precio es 0 €: no hay que cobrar el servicio.' : 'Revisa el importe antes de guardar.');
+        } else if (origin !== 'particular') {
+            title = 'Reserva con caja regalo';
+            if (visible('res-bono') && !valueOf('res-bono')) steps.push('Escribe el número o localizador de la caja regalo.');
+            steps.push('El servicio ya está pagado con la caja: el precio es 0 €.');
+        } else {
+            steps.push('Revisa el importe: el cliente paga directamente en el spa.');
+        }
+        steps.push(inReservas ? 'Pulsa GUARDAR RESERVA.' : 'Guarda la reserva.');
+        if (payHere && inReservas) steps.push('Cuando pague, abre la reserva y registra el cobro en "Control de pago".');
+        return [title, steps];
+    }
+
+    // Panel de Visión General y Disponibilidad: lista del día o ficha de una reserva
+    function planningSteps() {
+        if (document.getElementById('res-client')) return bookingSteps();
+        return ['Citas de este día', [
+            'Pulsa una hora libre para crear una cita.',
+            'Pulsa una cita para verla o cambiarla.',
+            'Cierra con la X para volver a la vista general.'
+        ]];
+    }
 
     const FACE = `<svg viewBox="0 0 64 64" width="56" height="56" aria-hidden="true">
         <circle cx="32" cy="33" r="25" fill="#f3c9a5"/><path d="M7 31C7 13 19 5 32 5s25 8 25 26c-6-3-10-8-12-13-8 7-25 8-38 13z" fill="#5b3a29"/>
@@ -159,11 +268,19 @@
 
     root.spaAviso = function (message, type = 'error') {
         const text = plain(message);
+        if (/correctamente\.?$/i.test(text)) return show({ type: 'info', title: 'Hecho', message: text });
         show({ type, title: type === 'error' ? 'No se ha podido hacer' : 'Fíjate en esto', message: text, help: helpFor(text) });
     };
     root.spaGuia = function (name) {
-        const guide = GUIDES[typeof name === 'string' ? name : guideName];
-        if (guide) show({ type: 'info', title: guide[0], steps: guide[1] });
+        // Desde una ventana, los pasos salen de lo que hay abierto en ella
+        const inWindow = typeof name === 'string';
+        const live = inWindow && ({ reservas: bookingSteps, planning: planningSteps, ...root.lolaGuias })[name];
+        const hotel = Boolean(root.Puesto && root.Puesto.isHotel());
+        const guide = hotel && guideName === 'bonos' ? GUIDES.bonosHotel : live ? live() : GUIDES[inWindow ? name : guideName];
+        if (!guide) return;
+        queue.length = 0;
+        if (box) close();
+        show({ type: 'info', title: guide[0], steps: guide[1], message: guide[2] });
     };
 
     if (script && script.dataset.alert) root.alert = message => root.spaAviso(message, 'warning');
