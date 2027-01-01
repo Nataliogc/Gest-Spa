@@ -122,12 +122,20 @@ const test = async (name, fn) => {
     });
     const reconcile = async (used, opts) => {
         const s = sessions(used);
-        await makeWindow(makeDb(s, opts)).reconcileVoucherBalanceIfDesynced('B1', voucher(used));
+        reconcile.last = await makeWindow(makeDb(s, opts)).reconcileVoucherBalanceIfDesynced('B1', voucher(used));
         return s.spa_vouchers.B1.sesiones_usadas;
     };
     await test('revisión de bono: una consulta fallida no devuelve sesiones', async () => assert.equal(await reconcile(3, { failCols: ['reservas_cabina1'] }), 3));
     await test('revisión de bono: una lectura sin conexión no devuelve sesiones', async () => assert.equal(await reconcile(3, { cacheCols: ['reservas_cabina1'] }), 3));
-    await test('revisión de bono: con lectura completa sigue corrigiendo el desfase (4 -> 3)', async () => assert.equal(await reconcile(4), 3));
+    await test('revisión de bono: con menos citas que sesiones conserva lo guardado y avisa', async () => {
+        assert.equal(await reconcile(4), 4);
+        assert.equal(reconcile.last.used, 4);
+        assert.deepEqual({ ...reconcile.last.mismatch }, { used: 4, found: 3 });
+    });
+    await test('revisión de bono: con más citas que sesiones sigue sumando (2 -> 3)', async () => {
+        assert.equal(await reconcile(2), 3);
+        assert.ok(!reconcile.last.mismatch);
+    });
 
     const history = async opts => makeWindow(makeDb(sessions(3), opts)).renderVoucherHistory('B1');
     await test('historial: avisa si la lectura es incompleta', async () => {

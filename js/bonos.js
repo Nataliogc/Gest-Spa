@@ -4925,7 +4925,8 @@ async function openVoucherManagement(code) {
         const lowersUsage = rec.used < rec.previousUsed || before.some((it, i) => usedOf(it) > usedOf(rec.items[i]));
         if (lowersUsage) {
             // Hay más sesiones gastadas que citas: no se devuelven solas, lo decide una persona
-            state.voucherUsageMismatch = { used: rec.previousUsed, found: (history || []).length };
+            state.voucherUsageMismatch = { used: rec.previousUsed, found: (history || []).length, fix: rec };
+            if ((history || []).length > 0) renderVoucherUsageFix(v, code);
         } else {
             // Solo en pantalla: abrir la ficha no escribe en la base de datos
             state.editingVoucherItems = rec.items;
@@ -4995,9 +4996,6 @@ async function openVoucherManagement(code) {
                     if (computedUsed > (item.used || 0)) {
                         item.used = computedUsed;
                         console.log(`[BONO] Auto - updated item '${item.name}' used -> ${computedUsed} `);
-                    } else if (validReservations.length > dedupedReservations.length && (item.used || 0) === validReservations.length) {
-                        item.used = dedupedReservations.length;
-                        console.log(`[BONO] Reconciliado doble conteo en '${item.name}': ${validReservations.length} -> ${dedupedReservations.length}`);
                     }
                 }
             });
@@ -5028,48 +5026,8 @@ async function openVoucherManagement(code) {
             currentUsedUI > realUsed &&
             !['anulado', 'cancelled', 'cancelado', 'completed', 'canjeado', 'agotado'].includes(rawEstadoVoucher)
         ) {
-            const voucherCode = v.bono || v.codigo || code;
-            const docId = v.id || voucherCode;
-            const nextEstado = realUsed > 0 ? 'partially' : 'pending';
-            document.getElementById("vm-sesiones-usadas").value = realUsed;
-            v.sesiones_usadas = realUsed;
-            v.estado = nextEstado;
-
-            const trimmedVoucherCode = String(voucherCode || '').trim();
-            const stateIdx = state.bonos.findIndex(b => (b.bono || b.codigo) === voucherCode || String(b.bono || b.codigo || '').trim() === trimmedVoucherCode);
-            if (stateIdx !== -1) {
-                state.bonos[stateIdx] = { ...state.bonos[stateIdx], sesiones_usadas: realUsed, estado: nextEstado };
-            }
-
-            try {
-                if (typeof db !== 'undefined' && docId) {
-                    await db.collection('spa_vouchers').doc(docId).update({
-                        sesiones_usadas: realUsed,
-                        estado: nextEstado,
-                        last_updated: new Date().toISOString()
-                    });
-                }
-                if (window.apiLocal) {
-                    await apiLocal.saveBono({ ...v, sesiones_usadas: realUsed, estado: nextEstado, syncStatus: 'synced' });
-                }
-            } catch (reconcileErr) {
-                console.warn('[BONO] No se pudo persistir reconciliación automática:', reconcileErr);
-            }
-
-            if (realUsed === 0 && history.length === 0) {
-                const histContent = document.getElementById("vm-history-content");
-                if (histContent) {
-                    histContent.innerHTML = `
-                        <div style="font-size: 0.82rem; color: #94a3b8; background: #fff; font-style: italic; padding: 14px; border: 1px dashed #cbd5e1; border-radius: 8px; text-align: center;">
-                            <i class="fas fa-calendar-times" style="margin-right: 6px; opacity: 0.7;"></i> No hay reservas registradas todavía para este bono.
-                        </div>`;
-                }
-            }
-
-            if (typeof renderBonosFromState === 'function') renderBonosFromState();
-            if (typeof showToast === 'function') {
-                showToast(`✅ Sesiones sincronizadas con el historial real (${currentUsedUI} → ${realUsed}). Ya puedes reservar.`, 'success');
-            }
+            // Ni la pantalla ni la base de datos bajan sesiones solas
+            state.voucherUsageMismatch = { used: currentUsedUI, found: history.length };
         }
     }
 
@@ -5216,8 +5174,9 @@ window.lolaGuias = {
         if (extras.length > 0) steps.push(`Cuando entregues ${extras.map(it => it.name).join(', ')}, pulsa "Consumir".`);
         if (!finished && !expired && !started) steps.push('Si es para regalar, escribe la dedicatoria en "Mensaje regalo", guarda los cambios y pulsa "Descargar PDF".');
         if (state.voucherUsageMismatch) {
-            const { used, found } = state.voucherUsageMismatch;
-            steps.unshift(`Ojo: constan ${used} sesiones usadas y solo encuentro ${found} ${found === 1 ? 'cita' : 'citas'}. Pregunta a la persona responsable antes de reservar.`);
+            const { used, found, fix } = state.voucherUsageMismatch;
+            if (fix && fix.used === used) steps.unshift('Ojo: los servicios marcados como usados no coinciden con las citas. Pregunta a la persona responsable antes de reservar.');
+            else             steps.unshift(`Ojo: constan ${used} sesiones usadas y solo encuentro ${found} ${found === 1 ? 'cita' : 'citas'}. Pregunta a la persona responsable antes de reservar.`);
         }
         return [title, steps, summary];
     }
@@ -5694,6 +5653,60 @@ async function reactivarBono() {
             // Restaurar icono original si se conoce, o dejar texto genérico
             btn.innerHTML = '<i class="fas fa-undo"></i> Reactivar';
         }
+    }
+}
+
+/** Aviso en la ficha cuando las citas no justifican las sesiones usadas. Solo se corrige si alguien lo confirma. */
+function renderVoucherUsageFix(v, code) {
+    const container = document.getElementById('vm-history-content');
+    const { used, found, fix } = state.voucherUsageMismatch;
+    if (!container || !fix) return;
+    const box = document.createElement('div');
+    box.id = 'vm-usage-fix';
+    box.style.cssText = 'font-size:0.8rem; color:#92400e; background:#fffbeb; border:1px solid #fcd34d; border-radius:8px; padding:12px 14px; margin-bottom:10px;';
+    box.innerHTML = `<strong>Las sesiones usadas no coinciden con las citas.</strong><br>
+        Constan ${used} ${used === 1 ? 'sesión usada' : 'sesiones usadas'} y hay ${found} ${found === 1 ? 'cita vinculada' : 'citas vinculadas'}. Puede faltar el número del bono en alguna cita. No se ha cambiado nada.`;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-outline btn-sm';
+    button.style.cssText = 'display:block; margin-top:8px;';
+    button.textContent = fix.used === used ? 'Corregir servicios según las citas' : `Corregir según las citas: de ${used} a ${fix.used} usadas`;
+    button.onclick = () => applyVoucherUsageFix(v, code, used, fix, button);
+    box.append(button);
+    container.prepend(box);
+}
+
+async function applyVoucherUsageFix(v, code, used, fix, button) {
+    const given = used - fix.used;
+    const detail = given > 0
+        ? `El cliente recuperará ${given} ${given === 1 ? 'sesión' : 'sesiones'}: pasará de ${used} a ${fix.used} usadas.`
+        : 'Cambiarán los servicios marcados como usados. El total de sesiones usadas no cambia.';
+    if (!confirm(`Bono ${code}\n\n${detail}\n\nHazlo solo si has comprobado que el cliente no las ha disfrutado. ¿Corregir?`)) return;
+    button.disabled = true;
+    try {
+        const ref = db.collection('spa_vouchers').doc(v.id || code);
+        const updates = {
+            sesiones_usadas: fix.used,
+            estado: checkVoucherExpiry(v) ? 'expired' : fix.estado,
+            items_desglosados: fix.items,
+            last_updated: new Date().toISOString()
+        };
+        await db.runTransaction(async tx => {
+            const snap = await tx.get(ref);
+            if (!snap.exists || (parseInt(snap.data().sesiones_usadas, 10) || 0) !== used) {
+                throw new Error('El bono ha cambiado mientras tanto. Ciérralo y vuelve a abrirlo.');
+            }
+            tx.update(ref, updates);
+        });
+        if (window.apiLocal) await apiLocal.saveBono({ ...v, ...updates, syncStatus: 'synced' });
+        Object.assign(v, updates);
+        if (typeof renderBonosFromState === 'function') renderBonosFromState();
+        await openVoucherManagement(code);
+        showToast(`Sesiones de ${code} corregidas según sus citas.`, 'success');
+    } catch (err) {
+        console.error('[BONO] No se pudo corregir el uso:', err);
+        button.disabled = false;
+        showToast('No se han corregido las sesiones: ' + err.message, 'error');
     }
 }
 

@@ -500,8 +500,9 @@ window.createPackReservations = async function (parentData, childItems) {
 };
 
 /**
- * Reconciles a voucher's `sesiones_usadas` downward if it exceeds both active reservations
- * in Firestore/Mesachef and `items_desglosados` usage (fixes false "BONO AGOTADO" blocks).
+ * Compara las sesiones usadas del bono con sus citas activas (Firestore y Mesachef).
+ * Si hay más citas que sesiones, las suma. Si hay menos, NO devuelve sesiones: conserva lo guardado
+ * e informa en `mismatch` para que lo corrija una persona desde la ficha del bono.
  */
 window.reconcileVoucherBalanceIfDesynced = async function (bonoId, vData, excludeResId = null, vRef = null) {
     if (!vData) {
@@ -633,7 +634,29 @@ window.reconcileVoucherBalanceIfDesynced = async function (bonoId, vData, exclud
             };
         }
 
+        const usedOf = it => parseInt(it?.used ?? it?.usadas, 10) || 0;
+        if (rec && (rec.used < storedUsed || rawItems.some((it, i) => usedOf(it) > usedOf(rec.items?.[i])))) {
+            // Los servicios validados a mano (alojamiento, gimnasio...) no tienen cita, pero la ficha del bono los cuenta
+            const validated = rawItems.flatMap((it, i) => (Array.isArray(it.validations) ? it.validations : [])
+                .filter(val => val && val.source !== 'mesachef' && !val.external_id)
+                .map((val, n) => ({ id: `internal-${i}-${n}`, _col: 'internal', servicio: it.name, status: 'completed', pax: val.pax || 1 })));
+            const accounted = validated.length && window.BonoSessionsHelper?.reconcileVoucherUsageFromHistory
+                ? window.BonoSessionsHelper.reconcileVoucherUsageFromHistory(vData, [...activeReservations, ...validated]).used
+                : rec.used;
+            console.warn(`[BONO-RECONCILE] ${cleanBonoId}: constan ${storedUsed} sesiones usadas y se justifican ${accounted}. Se conserva lo guardado.`);
+            return {
+                total,
+                used: storedUsed,
+                balance: Math.max(0, total - storedUsed),
+                reconciled: false,
+                previousUsed: storedUsed,
+                mismatch: accounted < storedUsed ? { used: storedUsed, found: accounted } : null
+            };
+        }
+
         if (rec && rec.reconciled) {
+            // Un bono ya canjeado no se reabre solo
+            if (['completed', 'canjeado', 'agotado'].includes(rawEstado)) rec.estado = vData.estado;
             const updatePayload = {
                 sesiones_usadas: rec.used,
                 estado: rec.estado,
