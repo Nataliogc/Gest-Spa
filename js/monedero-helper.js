@@ -95,7 +95,8 @@
         if (!noticeEl || !isMonedero(v)) return;
         syncMonederoFormUI();
         let saldo = getSaldoDisponible(v);
-        if (existingRes && existingRes.bono === (v.bono || v.id) && parseFloat(existingRes.monedero_descontado) > 0) {
+        // Si la reserva está anulada, su importe ya se devolvió al saldo
+        if (existingRes && root.VoucherSafe.isActive(existingRes) && existingRes.bono === (v.bono || v.id) && parseFloat(existingRes.monedero_descontado) > 0) {
             saldo += parseFloat(existingRes.monedero_descontado);
         }
 
@@ -142,98 +143,86 @@
         renderReservationBalanceNotice(v, serviceTotal, notice, existingRes);
     }
 
+    const round = n => Math.round(n * 100) / 100;
+    const movimiento = data => ({
+        id: 'mov_' + Math.random().toString(36).substr(2, 9),
+        fecha: new Date().toISOString(),
+        ...data,
+        usuario: (typeof window !== 'undefined' && window.currentUser?.name) ? window.currentUser.name : 'Recepción'
+    });
+
+    /**
+     * Mueve el saldo leyendo y escribiendo el bono en una sola operación (ver js/voucher-safe.js).
+     * calcular(saldo, voucher) devuelve { cargo, mov, ...resultado }; cargo negativo = devolución.
+     */
+    function moverSaldo(db, bonoId, calcular) {
+        return root.VoucherSafe.updateVoucher(db, bonoId, v => {
+            if (!isMonedero(v)) return null;
+            const saldo = getSaldoDisponible(v);
+            const { cargo, mov, recarga = 0, extra = {}, ...resultado } = calcular(saldo, v);
+            if (!cargo && !recarga) return { ...resultado, saldoRestante: saldo };
+            const nuevoSaldo = round(Math.max(0, saldo - cargo + recarga));
+            const consumido = round(Math.max(0, (parseFloat(v.saldo_consumido ?? 0) || 0) + cargo));
+            const movs = Array.isArray(v.movimientos_monedero) ? [...v.movimientos_monedero] : [];
+            const estadoActual = String(v.estado || '').toLowerCase();
+            const updates = {
+                saldo_consumido: consumido,
+                saldo_disponible: nuevoSaldo,
+                estado: ['expired', 'caducado', 'anulado', 'cancelled', 'cancelado'].includes(estadoActual)
+                    ? v.estado
+                    : (nuevoSaldo <= 0 ? 'completed' : (consumido > 0 ? 'partially' : 'pending')),
+                movimientos_monedero: [...movs, movimiento({ ...mov, saldo_resultante: nuevoSaldo })],
+                last_updated: new Date().toISOString(),
+                ...extra
+            };
+            _voucherCache.set(String(bonoId).trim(), { ...v, ...updates });
+            return { ...resultado, saldoRestante: nuevoSaldo, updates };
+        });
+    }
+
     async function applyMonederoDeduction({ db, bonoId, serviceTotal, serviceName, reservationId, collection, existingRes }) {
-        const v = await fetchVoucher(db, bonoId);
-        if (!v || !isMonedero(v)) return null;
-
-        let saldoActual = getSaldoDisponible(v);
-        let consumidoActual = parseFloat(v.saldo_consumido ?? 0) || 0;
-
-        // Si estamos editando una reserva que ya había descontado del monedero, revertimos primero su descuento previo
-        const prevDescontado = (existingRes && existingRes.bono === (v.bono || v.id))
-            ? (parseFloat(existingRes.monedero_descontado) || 0)
-            : 0;
-        if (prevDescontado > 0) {
-            saldoActual += prevDescontado;
-            consumidoActual = Math.max(0, consumidoActual - prevDescontado);
-        }
-
-        const total = Math.max(0, parseFloat(serviceTotal) || 0);
-        const descontado = Math.min(saldoActual, total);
-        const exceso = Math.max(0, total - descontado);
-        const nuevoSaldo = Math.max(0, saldoActual - descontado);
-        const nuevoConsumido = consumidoActual + descontado;
-        const nowIso = new Date().toISOString();
-
-        const movs = Array.isArray(v.movimientos_monedero) ? [...v.movimientos_monedero] : [];
-        if (descontado > 0) {
-            movs.push({
-                id: 'mov_' + Math.random().toString(36).substr(2, 9),
-                tipo: 'consumo_reserva',
-                fecha: nowIso,
-                concepto: serviceName || 'Reserva de servicio',
-                importe_servicio: total,
-                importe_descontado: descontado,
-                exceso_a_pagar: exceso,
-                saldo_resultante: nuevoSaldo,
-                reserva_id: reservationId || null,
-                coleccion: collection || null,
-                usuario: (typeof window !== 'undefined' && window.currentUser?.name) ? window.currentUser.name : 'Recepción'
-            });
-        }
-
-        const docId = v.id || bonoId;
-        await db.collection('spa_vouchers').doc(docId).update({
-            saldo_consumido: nuevoConsumido,
-            saldo_disponible: nuevoSaldo,
-            estado: nuevoSaldo <= 0 ? 'completed' : 'partially',
-            movimientos_monedero: movs,
-            last_updated: nowIso
+        const res = await moverSaldo(db, bonoId, (saldo, v) => {
+            // Al editar una reserva que ya había descontado, solo se mueve la diferencia
+            const clean = String(bonoId || '').trim();
+            const previo = (existingRes && [v.bono, v.id, clean].filter(Boolean).map(c => String(c).trim()).includes(String(existingRes.bono || '').trim()))
+                ? (parseFloat(existingRes.monedero_descontado) || 0)
+                : 0;
+            const total = Math.max(0, parseFloat(serviceTotal) || 0);
+            const descontado = round(Math.min(saldo + previo, total));
+            const exceso = round(Math.max(0, total - descontado));
+            const cargo = round(descontado - previo);
+            return {
+                cargo,
+                mov: {
+                    tipo: cargo > 0 ? 'consumo_reserva' : 'devolucion_anulacion',
+                    concepto: `${previo > 0 ? 'Cambio en reserva: ' : ''}${serviceName || 'Reserva de servicio'}`,
+                    importe_servicio: total,
+                    importe_descontado: Math.abs(cargo),
+                    exceso_a_pagar: exceso,
+                    reserva_id: reservationId || null,
+                    coleccion: collection || null
+                },
+                monederoDescontado: descontado,
+                excesoAPagar: exceso
+            };
         });
-
-        _voucherCache.set(String(bonoId).trim(), {
-            ...v,
-            saldo_consumido: nuevoConsumido,
-            saldo_disponible: nuevoSaldo,
-            movimientos_monedero: movs
-        });
-
-        return { monederoDescontado: descontado, excesoAPagar: exceso, saldoRestante: nuevoSaldo };
+        return res && { monederoDescontado: res.monederoDescontado, excesoAPagar: res.excesoAPagar, saldoRestante: res.saldoRestante };
     }
 
     async function refundMonederoDeduction({ db, bonoId, amount, serviceName, reservationId }) {
-        const refund = parseFloat(amount) || 0;
+        const refund = round(parseFloat(amount) || 0);
         if (refund <= 0 || !bonoId) return;
-        const v = await fetchVoucher(db, bonoId);
-        if (!v || !isMonedero(v)) return;
-
-        const saldoActual = getSaldoDisponible(v);
-        const consumidoActual = parseFloat(v.saldo_consumido ?? 0) || 0;
-        const nuevoSaldo = saldoActual + refund;
-        const nuevoConsumido = Math.max(0, consumidoActual - refund);
-        const nowIso = new Date().toISOString();
-
-        const movs = Array.isArray(v.movimientos_monedero) ? [...v.movimientos_monedero] : [];
-        movs.push({
-            id: 'mov_' + Math.random().toString(36).substr(2, 9),
-            tipo: 'devolucion_anulacion',
-            fecha: nowIso,
-            concepto: `Anulación: ${serviceName || 'Reserva'}`,
-            importe_servicio: refund,
-            importe_descontado: refund,
-            exceso_a_pagar: 0,
-            saldo_resultante: nuevoSaldo,
-            reserva_id: reservationId || null,
-            usuario: (typeof window !== 'undefined' && window.currentUser?.name) ? window.currentUser.name : 'Recepción'
-        });
-
-        await db.collection('spa_vouchers').doc(v.id || bonoId).update({
-            saldo_consumido: nuevoConsumido,
-            saldo_disponible: nuevoSaldo,
-            estado: nuevoConsumido > 0 ? 'partially' : 'pending',
-            movimientos_monedero: movs,
-            last_updated: nowIso
-        });
+        await moverSaldo(db, bonoId, () => ({
+            cargo: -refund,
+            mov: {
+                tipo: 'devolucion_anulacion',
+                concepto: `Anulación: ${serviceName || 'Reserva'}`,
+                importe_servicio: refund,
+                importe_descontado: refund,
+                exceso_a_pagar: 0,
+                reserva_id: reservationId || null
+            }
+        }));
     }
 
     root.MonederoHelper = {

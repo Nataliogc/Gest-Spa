@@ -8,7 +8,7 @@ Este documento mantiene el **control de versión única y global** para todo el 
 
 | Parámetro | Valor Actual |
 | :--- | :--- |
-| **Versión Global del Sistema** | **`v2.4.5`** |
+| **Versión Global del Sistema** | **`v2.4.6`** |
 | **Fecha de Última Actualización** | **01/01/2027** |
 | **Estado General** | Operativo en Producción |
 
@@ -47,6 +47,11 @@ Cualquier cambio en los siguientes módulos impacta en la versión global:
 ---
 
 ## 📝 Historial Unificado de Versiones
+
+### [v2.4.6] - 01/01/2027
+- **Tipo:** PATCH
+- **Archivos:** `.firebase/hosting..cache`, `admin-tools.html`, `agenda-salas.html`, `agenda-spa.html`, `agenda-terapeutas.html`, `bonos.html`, `catalogo.html`, `configuracion.html`, `disponibilidad-terapeutas.html`, `disponibilidad.html`, `firebase.json`, `index.html`, `js/app-core.js`, `js/bonos-history-helper.js`, `js/bonos.js`, `js/monedero-helper.js`, `js/payment-safe.js`, `pedidos-wc.html`, `personal.html`, `reservas-salas.html`, `reservas-spa.html`, `reservas-staff.js`, `reservas.html`, `scripts/test-bono-sessions-and-spa-addon.js`, `vision-general.html`, `js/asistente.js`, `js/voucher-safe.js`, `scripts/test-data-loss.js`, `scripts/test-money-sessions.js`
+- **Descripción:** Bonos y monedero: cobros, devoluciones y reactivaciones exactas; proteccion de datos al cambiar de sala; ayudante Lola; mejoras en la agenda movil de terapeutas
 
 ### [v2.4.5] - 01/01/2027
 - **Tipo:** PATCH

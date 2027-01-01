@@ -498,7 +498,7 @@
         <!-- LEFT: Cumbria Logo -->
         <div style="display: flex; align-items: center; gap: 15px;">
             <img src="logo-spa.jpg" alt="Cumbria Bienestar" style="height: 65px; width: auto; object-fit: contain;">
-            <span class="global-version-badge" title="Gest-Spa / Zenith Manager v2.4.5 (01/01/2027)">v2.4.5</span>
+            <span class="global-version-badge" title="Gest-Spa / Zenith Manager v2.4.6 (01/01/2027)">v2.4.6</span>
         </div>
 
         <ul class="nav-links" style="flex:1;">
@@ -1357,10 +1357,12 @@
 
     <!-- Dexie loaded by db-local.js -->
     <!-- <script src="https://unpkg.com/dexie@latest/dist/dexie.js"></script> -->
-    <script src="js/app-core.js?v=2.3.99"></script>
+    <script src="js/app-core.js?v=2.4.6"></script>
     <script src="js/bono-sessions-helper.js?v=2.3.99"></script>
-    <script src="js/monedero-helper.js"></script>
-    <script src="js/payment-safe.js?v=2.4.4"></script>
+    <script src="js/voucher-safe.js?v=2.4.6"></script>
+    <script src="js/asistente.js?v=2.4.6" data-guia="reservas" data-alert="1"></script>
+    <script src="js/monedero-helper.js?v=2.4.6"></script>
+    <script src="js/payment-safe.js?v=2.4.6"></script>
     <script src="js/spa-packs-registry.js?v=2.3.102"></script>
     <script src="js/service-catalog.js?v=1"></script>
     <script src="js/service-pricing.js?v=2.3.98"></script>
@@ -2161,7 +2163,7 @@
                 // Si estamos editando, las sesiones de ESTA reserva cuentan como disponibles
                 if (currentResId) {
                     const currentRes = currentData.find(r => r.id === currentResId);
-                    if (currentRes && String(currentRes.bono || '').trim() === cleanBonoId) {
+                    if (currentRes && window.VoucherSafe.isActive(currentRes) && String(currentRes.bono || '').trim() === cleanBonoId) { // anulada: sus sesiones ya se devolvieron
                         const ownConsumed = (window.BonoSessionsHelper && typeof window.BonoSessionsHelper.getReservationConsumedSessions === 'function')
                             ? window.BonoSessionsHelper.getReservationConsumedSessions(currentRes, currentResId)
                             : (parseInt(currentRes.sesiones_consumidas, 10) || 1);
@@ -5607,17 +5609,14 @@
                     if (result.isConfirmed) {
                         try {
                             const date = document.getElementById("main-date-picker")?.value || resData.fecha;
-                            const targetColl = resData.collection || (resData._moduleCode ? MODULES[resData._moduleCode].collection : currentModule.collection);
+                            // Solo quien cambia el estado devuelve el bono (evita devolverlo dos veces desde dos puestos)
+                            const claim = await window.VoucherSafe.claimStatus(db, resData._collection || resData.collection || (resData._moduleCode ? MODULES[resData._moduleCode].collection : currentModule.collection), id, 'anulada', { cancelled_at: new Date().toISOString() });
+                            if (!claim.found) throw new Error("La reserva ya no existe o ha cambiado de sala. Vuelve a abrirla.");
+                            const previous = claim.changed ? claim.data : null;
 
-                            // Cancelar inmediatamente la reserva actual en su colección
-                            await db.collection(targetColl).doc(id).update({
-                                status: 'anulada',
-                                cancelled_at: new Date().toISOString()
-                            });
-
-                            if (resData.parent_id) {
-                                await window.cancelPackReservation(resData.parent_id, id);
-                            }
+                            const packDocs = resData.parent_id ? (await window.cancelPackReservation(resData.parent_id, id)).docs : [];
+                            // El servicio pulsado ya figura como anulado: cuenta su estado anterior
+                            await window.VoucherSafe.releasePack([...packDocs, previous]);
                             showToast("Pack completo anulado", "success");
                             if (window.parent && window.parent !== window) {
                                 try {
@@ -5633,12 +5632,11 @@
                     } else if (result.isDenied) {
                         try {
                             const date = document.getElementById("main-date-picker")?.value || resData.fecha;
-                            const targetColl = resData.collection || (resData._moduleCode ? MODULES[resData._moduleCode].collection : currentModule.collection);
-
-                            await db.collection(targetColl).doc(id).update({
-                                status: 'anulada',
-                                cancelled_at: new Date().toISOString()
-                            });
+                            // Solo quien cambia el estado devuelve el bono (evita devolverlo dos veces desde dos puestos)
+                            const claim = await window.VoucherSafe.claimStatus(db, resData._collection || resData.collection || (resData._moduleCode ? MODULES[resData._moduleCode].collection : currentModule.collection), id, 'anulada', { cancelled_at: new Date().toISOString() });
+                            if (!claim.found) throw new Error("La reserva ya no existe o ha cambiado de sala. Vuelve a abrirla.");
+                            const previous = claim.changed ? claim.data : null;
+                            if (previous) await window.VoucherSafe.release(previous);
 
                             showToast("Servicio anulado correctamente", "success");
                             if (window.parent && window.parent !== window) {
@@ -5683,24 +5681,7 @@
                 try {
                     const cancelRes = await window.cancelPackReservation(id);
 
-                    // Refund voucher if applicable
-                    if (resData.origen === 'bono' && resData.bono) {
-                        const refundSessions = Math.max(1, cancelRes?.cancelledCount || (1 + (resData.childs?.length || 0)));
-                        if (typeof window.refundVoucherSessionsOnCancel === 'function') {
-                            await window.refundVoucherSessionsOnCancel(resData.bono, refundSessions, resData.servicio, true);
-                        } else {
-                            const vDoc = await db.collection("spa_vouchers").doc(resData.bono).get();
-                            if (vDoc.exists) {
-                                const vData = vDoc.data();
-                                const newUsed = Math.max(0, (vData.sesiones_usadas || 0) - refundSessions);
-                                await db.collection("spa_vouchers").doc(resData.bono).update({
-                                    sesiones_usadas: newUsed,
-                                    estado: newUsed === 0 ? 'pending' : 'partially',
-                                    last_updated: new Date().toISOString()
-                                });
-                            }
-                        }
-                    }
+                    await window.VoucherSafe.releasePack(cancelRes.docs);
 
                     showToast("Pack anulado correctamente", "success");
                     closeModal();
@@ -5735,52 +5716,18 @@
             if (!result.isConfirmed) return;
 
             try {
-                const targetColl = resData.collection || (resData._moduleCode ? MODULES[resData._moduleCode].collection : currentModule.collection);
-                await db.collection(targetColl).doc(id).update({
-                    status: 'anulada',
-                    cancelled_at: new Date().toISOString()
-                });
+                // Solo quien cambia el estado devuelve el bono (evita devolverlo dos veces desde dos puestos)
+                const claim = await window.VoucherSafe.claimStatus(db, resData._collection || resData.collection || (resData._moduleCode ? MODULES[resData._moduleCode].collection : currentModule.collection), id, 'anulada', { cancelled_at: new Date().toISOString() });
+                if (!claim.found) throw new Error("La reserva ya no existe o ha cambiado de sala. Vuelve a abrirla.");
+                const previous = claim.changed ? claim.data : null;
 
                 // Sync status change to Mesachef
                 if (window.syncReservationToMesachef) {
                     await window.syncReservationToMesachef(id, { ...resData, status: 'anulada' });
                 }
 
-                // REEMBOLSO DE SESIONES O MONEDERO SI ES BONO
-                if (resData.origen === 'bono' && resData.bono) {
-                    if (window.MonederoHelper && parseFloat(resData.monedero_descontado) > 0) {
-                        await window.MonederoHelper.refundMonederoDeduction({
-                            db,
-                            bonoId: resData.bono,
-                            amount: resData.monedero_descontado,
-                            serviceName: resData.servicio,
-                            reservationId: id
-                        });
-                    } else if (typeof window.refundVoucherSessionsOnCancel === 'function') {
-                        await window.refundVoucherSessionsOnCancel(resData.bono, resData.sesiones_consumidas || 1, resData.servicio, false);
-                    } else {
-                        const vDoc = await db.collection("spa_vouchers").doc(resData.bono).get();
-                        if (vDoc.exists) {
-                            const vData = vDoc.data();
-                            const used = vData.sesiones_usadas || 0;
-                            const refund = resData.sesiones_consumidas || 1;
-                            const total = vData.sesiones_totales || 1;
-
-                            const newUsed = Math.max(0, used - refund);
-                            let newEstado = 'partially';
-                            if (newUsed === 0) newEstado = 'pending';
-                            if (vData.estado === 'expired') newEstado = 'expired';
-
-                            await db.collection("spa_vouchers").doc(resData.bono).update({
-                                sesiones_usadas: newUsed,
-                                estado: newEstado,
-                                last_updated: new Date().toISOString(),
-                                manual_update: true
-                            });
-                            console.log(`Reembolso procesado: ${newUsed}/${total} sesiones.`);
-                        }
-                    }
-                }
+                // Devuelve sesiones o monedero si es bono
+                if (previous) await window.VoucherSafe.release(previous);
 
                 closeModal();
                 loadReservas(document.getElementById("main-date-picker").value);
@@ -5803,27 +5750,24 @@
                     const vDoc = await db.collection("spa_vouchers").doc(resData.bono).get();
                     if (vDoc.exists) {
                         const vData = vDoc.data();
+                        const isMonedero = window.MonederoHelper && window.MonederoHelper.isMonedero(vData);
                         const used = vData.sesiones_usadas || 0;
                         const total = vData.sesiones_totales || 1;
-                        if (used >= total) {
-                            if (!confirm(`El bono está agotado (${used}/${total}). ¿Reactivar de todos modos (excederá límite)?`)) return;
+                        const needed = window.VoucherSafe.sessionsOf(resData);
+                        const saldo = isMonedero ? window.MonederoHelper.getSaldoDisponible(vData) : 0;
+                        const price = parseFloat(resData.precio_total || resData.precio || 0) || 0;
+                        if (isMonedero && price > saldo) {
+                            if (!confirm(`El monedero tiene ${saldo.toFixed(2)} € y la reserva cuesta ${price.toFixed(2)} €. El cliente pagará la diferencia. ¿Reactivar?`)) return;
+                        } else if (!isMonedero && needed > 0 && used + needed > total) {
+                            if (!confirm(`Al bono le quedan ${Math.max(0, total - used)} sesiones y esta reserva gasta ${needed}. ¿Reactivar de todos modos (excederá límite)?`)) return;
                         }
-
-                        const newUsed = used + (resData.sesiones_consumidas || 1);
-                        await db.collection("spa_vouchers").doc(resData.bono).update({
-                            sesiones_usadas: newUsed,
-                            last_updated: new Date().toISOString()
-                        });
                     }
                 }
 
                 // 2. Update Status
-                const targetColl = resData.collection || (resData._moduleCode ? MODULES[resData._moduleCode].collection : currentModule.collection);
-                await db.collection(targetColl).doc(id).update({
-                    status: 'confirmada',
-                    cancelled_at: firebase.firestore.FieldValue.delete(),
-                    updated_at: new Date().toISOString()
-                });
+                // Reactiva y vuelve a cobrar el bono; si no se puede cobrar, la reserva sigue anulada
+                const reactivated = await window.VoucherSafe.reactivateReservation(db, resData._collection || resData.collection || (resData._moduleCode ? MODULES[resData._moduleCode].collection : currentModule.collection), id);
+                await db.collection(reactivated.data._collection).doc(id).update({ cancelled_at: firebase.firestore.FieldValue.delete() });
 
                 // Sync status change to Mesachef
                 if (window.syncReservationToMesachef) {
@@ -6129,7 +6073,10 @@
                 let date = document.getElementById("form-date").value;
                 let time = document.getElementById("form-time").value;
                 const pax = parseInt(document.getElementById("res-pax").value) || 0;
-                const sesionesConsumidas = parseInt(document.getElementById("res-sesiones")?.value) || 1;
+                // Los servicios que no gastan sesión (fases de un pack, circuito añadido) siguen sin gastarla al editarlos
+                const keepsZeroSessions = Boolean(existingResBeforeSave && (existingResBeforeSave.is_pack_child || existingResBeforeSave.is_pack_element)
+                    && window.BonoSessionsHelper.getReservationConsumedSessions(existingResBeforeSave, originalResIdBeforeSave) === 0);
+                const sesionesConsumidas = keepsZeroSessions ? 0 : (parseInt(document.getElementById("res-sesiones")?.value) || 1);
                 const duration = parseInt(document.getElementById("inputDuration")?.value || 60);
 
                 if (isAgendaLess) {
@@ -6178,7 +6125,7 @@
                 // 4. VERIFICACIÓN DE SALDO DE BONO (STRICT - remains strict)
                 const origen = document.getElementById("res-origen").value;
                 const bonoCode = document.getElementById("res-bono")?.value.trim();
-                const currentSessionCount = parseInt(document.getElementById("res-sesiones")?.value) || 1;
+                const currentSessionCount = sesionesConsumidas;
 
                 if (origen === 'bono' && bonoCode) {
                     // Verify Bono
@@ -6215,6 +6162,13 @@
                                 : ((d.sesiones_consumidas !== undefined && d.sesiones_consumidas !== null && String(d.sesiones_consumidas).trim() !== '') ? (parseInt(d.sesiones_consumidas, 10) || 0) : 1);
                             sesionesReservadas += c;
                         });
+                        // Lo anterior solo ve esta sala: se comprueba también el total gastado que consta en el bono
+                        const sameVoucher = window.VoucherSafe.isActive(existingResBeforeSave) && existingResBeforeSave.origen === 'bono'
+                            && String(existingResBeforeSave.bono || '').trim() === bonoCode;
+                        const ownSessions = sameVoucher ? window.VoucherSafe.sessionsOf({ ...existingResBeforeSave, id }) : 0;
+                        if (!sameVoucher || currentSessionCount > Math.max(ownSessions, 1)) {
+                            sesionesReservadas = Math.max(sesionesReservadas, (parseInt(vData.sesiones_usadas, 10) || 0) - ownSessions);
+                        }
                         if ((sesionesReservadas + currentSessionCount) > totalSesiones) {
                             alert(`¡LÍMITE EXCEDIDO!\n\nEste bono tiene ${totalSesiones} sesiones.\nYa hay ${sesionesReservadas} usadas.\nNo se puede completar.`);
                             isSavingReservation = false; btn.disabled = false; btn.innerHTML = originalText; return;
@@ -6480,19 +6434,28 @@
                         let result;
                         if (!id) {
                             btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Creando Pack...';
-                            result = await window.createPackReservations(parentData, activeItems);
+                            const packMon = await window.VoucherSafe.settleMonedero({ db, prev: null, next: parentData, id: parentData.res_id, collection: 'spa_reservas_packs' });
+                            if (packMon) Object.assign(parentData, packMon);
+                            try {
+                                result = await window.createPackReservations(parentData, activeItems);
+                            } catch (createErr) {
+                                // El pack no se ha creado: se devuelve lo descontado del monedero
+                                if (packMon) await window.VoucherSafe.settleMonedero({ db, prev: parentData, next: { ...parentData, origen: '', bono: '' }, id: parentData.res_id });
+                                throw createErr;
+                            }
+                            if (packMon && packMon.importe_pendiente > 0) showToast(`Monedero aplicado (-${packMon.monedero_descontado.toFixed(2)}€). A pagar por el cliente: ${packMon.importe_pendiente.toFixed(2)}€`, "warning");
                             showToast(`Pack creado: ${result.childIds.length} reserva(s)`, "success");
                             if (payload.origen === 'bono' && payload.bono) {
-                                if (typeof window.updateVoucherSessionsForPack === 'function') {
-                                    await window.updateVoucherSessionsForPack(payload.bono, activeItems);
-                                } else {
-                                    await updateVoucherSessions(payload.bono, activeItems.length || 1, svcName).catch(console.warn);
-                                }
+                                await window.updateVoucherSessionsForPack(payload.bono, activeItems);
                             }
                         } else {
                             btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Guardando Pack...';
                             const existingRes = (currentData || []).find(r => r.id === id) || {};
+                            const siblings = Array.isArray(window._editingPackSiblings) ? window._editingPackSiblings : await window.loadPackSiblingsForEdit({ ...existingRes, id });
+                            const packMon = await window.VoucherSafe.settlePackMonedero({ db, existingRes, siblings, payload: parentData, id, collection: originalColl });
+                            if (packMon) Object.assign(parentData, packMon);
                             result = await window.syncPackReservationsOnEdit(id, existingRes, parentData, window._packItems, originalColl);
+                            await window.VoucherSafe.settlePackSessions({ existingRes, siblings, payload: parentData, activeItems });
                             showToast(`Pack actualizado (${result.childIds.length} servicio(s))`, "success");
                         }
                         window._packItems = null; window._editingPackSiblings = null; isSavingReservation = false; btn.disabled = false; btn.innerHTML = originalText;
@@ -6520,29 +6483,12 @@
                     id = payload.res_id;
                 }
 
-                // Descuento automático si es Bono Monedero
-                if (payload.origen === 'bono' && payload.bono && window.MonederoHelper) {
-                    const existingRes = (typeof currentData !== 'undefined' && Array.isArray(currentData))
-                        ? currentData.find(r => r.id === id)
-                        : null;
-                    const serviceTotal = parseFloat(payload.precio_total || payload.precio || 0) || 0;
-                    const monRes = await window.MonederoHelper.applyMonederoDeduction({
-                        db,
-                        bonoId: payload.bono,
-                        serviceTotal,
-                        serviceName: payload.servicio,
-                        reservationId: id,
-                        collection: targetColl,
-                        existingRes
-                    });
-                    if (monRes) {
-                        payload.monedero_descontado = monRes.monederoDescontado;
-                        payload.pagado_con_monedero = monRes.monederoDescontado;
-                        payload.importe_pendiente = monRes.excesoAPagar;
-                        payload.estado_pago = monRes.excesoAPagar > 0 ? 'pendiente' : 'pagado';
-                        if (monRes.excesoAPagar > 0) {
-                            showToast(`Monedero aplicado (-${monRes.monederoDescontado.toFixed(2)}€). A pagar por el cliente: ${monRes.excesoAPagar.toFixed(2)}€`, "warning");
-                        }
+                // Ajuste del monedero: cobra, corrige o devuelve según lo que hubiera antes
+                const monFields = await window.VoucherSafe.settleMonedero({ db, prev: existingResBeforeSave, next: payload, id, collection: targetColl });
+                if (monFields) {
+                    Object.assign(payload, monFields);
+                    if (payload.origen === 'bono' && monFields.importe_pendiente > 0) {
+                        showToast(`Monedero aplicado (-${monFields.monedero_descontado.toFixed(2)}€). A pagar por el cliente: ${monFields.importe_pendiente.toFixed(2)}€`, "warning");
                     }
                 }
 
@@ -6592,25 +6538,11 @@
                     showToast("Guardado localmente", "info");
                 }
 
-                const voucherDelta = (window.BonoSessionsHelper && typeof window.BonoSessionsHelper.computeVoucherDeltaOnEdit === 'function')
-                    ? window.BonoSessionsHelper.computeVoucherDeltaOnEdit({
-                        isNewReservation: !isEditingExistingRes && isNewReservation,
-                        prevRes: existingResBeforeSave,
-                        prevDocId: originalResIdBeforeSave,
-                        newOrigen: payload.origen,
-                        newBono: payload.bono,
-                        newConsumed: sesionesConsumidas
-                    })
-                    : ((isNewReservation && payload.origen === 'bono' && payload.bono)
-                        ? { refundBono: '', refundAmount: 0, deductBono: payload.bono, deductAmount: sesionesConsumidas }
-                        : { refundBono: '', refundAmount: 0, deductBono: '', deductAmount: 0 });
-
-                if (voucherDelta.refundBono && voucherDelta.refundAmount > 0 && typeof window.refundVoucherSessionsOnCancel === 'function') {
-                    window.refundVoucherSessionsOnCancel(voucherDelta.refundBono, voucherDelta.refundAmount, existingResBeforeSave?.servicio || payload.servicio, false).catch(console.warn);
-                }
-                if (voucherDelta.deductBono && voucherDelta.deductAmount > 0) {
-                    updateVoucherSessions(voucherDelta.deductBono, voucherDelta.deductAmount, payload.servicio).catch(console.warn);
-                }
+                await window.VoucherSafe.settleSessions({
+                    prev: existingResBeforeSave && { ...existingResBeforeSave, id: originalResIdBeforeSave },
+                    next: payload,
+                    newCount: sesionesConsumidas
+                });
 
                 closeModal();
 
@@ -6654,62 +6586,6 @@
                     btn.disabled = false;
                     btn.innerHTML = originalText;
                 }
-            }
-
-            async function updateVoucherSessions(bonoId, consumed, serviceName = null) {
-                try {
-                    const cleanBonoId = String(bonoId || '').trim();
-                    if (!cleanBonoId) return;
-                    let vRef = db.collection("spa_vouchers").doc(cleanBonoId);
-                    let vDoc = await vRef.get();
-                    if (!vDoc.exists) {
-                        const vDocSpace = await db.collection("spa_vouchers").doc(cleanBonoId + ' ').get();
-                        if (vDocSpace.exists) {
-                            vDoc = vDocSpace;
-                            vRef = vDocSpace.ref;
-                        }
-                    }
-                    if (vDoc.exists) {
-                        const vData = vDoc.data();
-                        if (window.MonederoHelper && window.MonederoHelper.isMonedero(vData)) return;
-                        const delta = Math.max(1, parseInt(consumed, 10) || 1);
-                        const newUsedTotal = (parseInt(vData.sesiones_usadas, 10) || 0) + delta;
-                        const totalSesiones = parseInt(vData.sesiones_totales || vData.sesiones_total, 10) || 1;
-                        const updates = { sesiones_usadas: newUsedTotal, last_updated: new Date().toISOString() };
-                        const rawItems = vData.items_desglosados || vData.desglosados || [];
-                        const items = Array.isArray(rawItems) ? rawItems.map(it => ({ ...it })) : [];
-                        if (items.length > 0) {
-                            const normalizedSearch = String(serviceName || '').toLowerCase().trim();
-                            let matchedIdx = -1;
-                            if (normalizedSearch) {
-                                matchedIdx = items.findIndex(item => {
-                                    const itemName = (item.name || item.nombre || '').toLowerCase().trim();
-                                    const used = item.used ?? item.usadas ?? 0;
-                                    const tot = item.sessions ?? item.sesiones ?? 1;
-                                    return used < tot && itemName && (itemName === normalizedSearch || normalizedSearch.includes(itemName) || itemName.includes(normalizedSearch));
-                                });
-                                if (matchedIdx === -1) {
-                                    matchedIdx = items.findIndex(item => {
-                                        const itemName = (item.name || item.nombre || '').toLowerCase().trim();
-                                        return itemName && (itemName === normalizedSearch || normalizedSearch.includes(itemName) || itemName.includes(normalizedSearch));
-                                    });
-                                }
-                            }
-                            if (matchedIdx !== -1) {
-                                const currentUsed = items[matchedIdx].used ?? items[matchedIdx].usadas ?? 0;
-                                items[matchedIdx].used = currentUsed + delta;
-                                items[matchedIdx].usadas = items[matchedIdx].used;
-                                updates.items_desglosados = items;
-                            }
-                            const allComplete = items.every(it => (it.used ?? it.usadas ?? 0) >= (it.sessions ?? it.sesiones ?? 1));
-                            if (allComplete) updates.estado = 'completed';
-                            else if (newUsedTotal > 0 && String(vData.estado || '').toLowerCase() !== 'anulado') updates.estado = 'partially';
-                        } else if (String(vData.estado || '').toLowerCase() !== 'anulado') {
-                            updates.estado = newUsedTotal >= totalSesiones ? 'completed' : (newUsedTotal > 0 ? 'partially' : 'pending');
-                        }
-                        await vRef.update(updates);
-                    }
-                } catch (vErr) { console.warn("Error bono:", vErr); }
             }
         }
 
@@ -8951,7 +8827,7 @@
     </script>
 
     <!-- Staff Management Integration -->
-    <script src="reservas-staff.js?v=2.3.28"></script>
+    <script src="reservas-staff.js?v=2.4.6"></script>
 
     <!-- MODAL BLOQUEO DE SALA -->
     <div id="block-room-modal" class="modal" style="z-index: 10000;">

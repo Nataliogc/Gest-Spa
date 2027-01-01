@@ -338,6 +338,8 @@ window.getAllBookingsForDate = async function (date) {
     const promises = collections.map(col =>
         db.collection(col).where('fecha', '==', date).get()
             .then(snap => {
+                // Sin conexión Firestore responde vacío: no significa que no haya citas
+                if (snap.metadata && snap.metadata.fromCache) allBookings.incomplete = true;
                 snap.forEach(doc => {
                     const d = doc.data();
                     // Normalizar para que funcione con getTherapistStatusForSlot
@@ -350,7 +352,10 @@ window.getAllBookingsForDate = async function (date) {
                     });
                 });
             })
-            .catch(e => console.warn(`Error cargando ${col}:`, e))
+            .catch(e => {
+                allBookings.incomplete = true;
+                console.warn(`Error cargando ${col}:`, e);
+            })
     );
 
     await Promise.all(promises);

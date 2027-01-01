@@ -4890,7 +4890,11 @@ async function openVoucherManagement(code) {
         const voucherCode = v.bono || v.codigo;
         // Await history to get real reservations
         history = await renderVoucherHistory(voucherCode, v.items_desglosados);
-        hasHistoryLoaded = true;
+        // Con una lectura incompleta no se recalculan ni se guardan las sesiones usadas
+        hasHistoryLoaded = !history?.incomplete;
+        if (!hasHistoryLoaded && typeof showToast === 'function') {
+            showToast('No se ha podido leer todo el historial del bono. Se conservan las sesiones guardadas.', 'warning');
+        }
     }
 
     const rawEstadoHistOpen = String(v.estado || '').toLowerCase().trim();
@@ -5579,6 +5583,10 @@ async function reactivarBono() {
 
         // 1. Obtener historial
         const history = await renderVoucherHistory(code);
+        if (history.incomplete) {
+            alert("NO SE PUEDE REACTIVAR AHORA.\n\nNo se ha podido leer todo el historial del bono. Revisa la conexión e inténtalo de nuevo.");
+            return;
+        }
         const activeReservations = history.filter(h => h.status !== 'anulada');
 
         const now = new Date();
@@ -10763,71 +10771,72 @@ async function openMonederoRechargeModal() {
     if (!formValues) return;
 
     const nowIso = new Date().toISOString();
-    const prevTotal = parseFloat(v.saldo_total ?? v.importe ?? v.precio ?? 0) || 0;
-    const prevConsumido = parseFloat(v.saldo_consumido ?? 0) || 0;
-    const prevDisp = Math.max(0, parseFloat(v.saldo_disponible ?? (prevTotal - prevConsumido)) || 0);
+    // Se calcula sobre el saldo del momento, no sobre el que había al abrir la ficha
+    const { updates } = await window.VoucherSafe.updateVoucher(firebase.firestore(), v.id || v.bono || code, actual => {
+        const prevTotal = parseFloat(actual.saldo_total ?? actual.importe ?? actual.precio ?? 0) || 0;
+        const prevConsumido = parseFloat(actual.saldo_consumido ?? 0) || 0;
+        const prevDisp = Math.max(0, parseFloat(actual.saldo_disponible ?? (prevTotal - prevConsumido)) || 0);
 
-    const newTotal = prevTotal + formValues.amount;
-    const newDisp = prevDisp + formValues.amount;
-    const prevPagos = Array.isArray(v.pagos) ? [...v.pagos] : [];
-    let newPagado = parseFloat(v.importe_pagado || 0) || 0;
-    let newPendiente = parseFloat(v.importe_pendiente || 0) || 0;
+        const newTotal = prevTotal + formValues.amount;
+        const newDisp = prevDisp + formValues.amount;
+        const prevPagos = Array.isArray(actual.pagos) ? [...actual.pagos] : [];
+        let newPagado = parseFloat(actual.importe_pagado || 0) || 0;
+        let newPendiente = parseFloat(actual.importe_pendiente || 0) || 0;
 
-    if (formValues.method === 'pendiente') {
-        newPendiente += formValues.amount;
-    } else {
-        newPagado += formValues.amount;
-        prevPagos.push({
-            id: 'pay_' + Math.random().toString(36).substr(2, 9),
+        if (formValues.method === 'pendiente') {
+            newPendiente += formValues.amount;
+        } else {
+            newPagado += formValues.amount;
+            prevPagos.push({
+                id: 'pay_' + Math.random().toString(36).substr(2, 9),
+                fecha: nowIso,
+                importe: formValues.amount,
+                metodo: formValues.method,
+                concepto: formValues.note,
+                usuario: window.currentUser?.name || 'Recepción'
+            });
+        }
+
+        const movs = Array.isArray(actual.movimientos_monedero) ? [...actual.movimientos_monedero] : [];
+        if (movs.length === 0 && prevTotal > 0) {
+            movs.push({
+                id: 'mov_init',
+                tipo: 'alta',
+                fecha: actual.createdAt || actual.fecha || nowIso,
+                concepto: actual.producto || 'Carga inicial',
+                importe_descontado: prevTotal,
+                exceso_a_pagar: 0,
+                saldo_resultante: prevDisp
+            });
+        }
+        movs.push({
+            id: 'mov_' + Math.random().toString(36).substr(2, 9),
+            tipo: 'recarga',
             fecha: nowIso,
-            importe: formValues.amount,
-            metodo: formValues.method,
             concepto: formValues.note,
+            importe_servicio: formValues.amount,
+            importe_descontado: formValues.amount,
+            exceso_a_pagar: 0,
+            saldo_resultante: newDisp,
+            metodo_pago: formValues.method,
             usuario: window.currentUser?.name || 'Recepción'
         });
-    }
 
-    const movs = Array.isArray(v.movimientos_monedero) ? [...v.movimientos_monedero] : [];
-    if (movs.length === 0 && prevTotal > 0) {
-        movs.push({
-            id: 'mov_init',
-            tipo: 'alta',
-            fecha: v.createdAt || v.fecha || nowIso,
-            concepto: v.producto || 'Carga inicial',
-            importe_descontado: prevTotal,
-            exceso_a_pagar: 0,
-            saldo_resultante: prevDisp
-        });
-    }
-    movs.push({
-        id: 'mov_' + Math.random().toString(36).substr(2, 9),
-        tipo: 'recarga',
-        fecha: nowIso,
-        concepto: formValues.note,
-        importe_servicio: formValues.amount,
-        importe_descontado: formValues.amount,
-        exceso_a_pagar: 0,
-        saldo_resultante: newDisp,
-        metodo_pago: formValues.method,
-        usuario: window.currentUser?.name || 'Recepción'
+        const updates = {
+            saldo_total: newTotal,
+            saldo_disponible: newDisp,
+            precio: newTotal,
+            importe: newTotal,
+            estado: prevConsumido > 0 ? 'partially' : 'pending',
+            importe_pagado: newPagado,
+            importe_pendiente: newPendiente,
+            estado_pago: newPendiente <= 0 ? 'pagado' : (newPagado > 0 ? 'parcial' : 'pendiente'),
+            pagos: prevPagos,
+            movimientos_monedero: movs,
+            last_updated: nowIso
+        };
+        return { updates };
     });
-
-    const updates = {
-        saldo_total: newTotal,
-        saldo_disponible: newDisp,
-        precio: newTotal,
-        importe: newTotal,
-        estado: prevConsumido > 0 ? 'partially' : 'pending',
-        importe_pagado: newPagado,
-        importe_pendiente: newPendiente,
-        estado_pago: newPendiente <= 0 ? 'pagado' : (newPagado > 0 ? 'parcial' : 'pendiente'),
-        pagos: prevPagos,
-        movimientos_monedero: movs,
-        last_updated: nowIso
-    };
-
-    const docId = v.id || v.bono || code;
-    await firebase.firestore().collection('spa_vouchers').doc(docId).update(updates);
     Object.assign(v, updates);
 
     setupVoucherMonederoUI(v);
@@ -10921,34 +10930,37 @@ async function openMonederoConsumeModal() {
     if (!formValues) return;
 
     const nowIso = new Date().toISOString();
-    const descontado = Math.min(saldoDisp, formValues.price);
-    const exceso = Math.max(0, formValues.price - saldoDisp);
-    const newConsumido = prevConsumido + descontado;
-    const newDisp = Math.max(0, saldoDisp - descontado);
+    // Se calcula sobre el saldo del momento, no sobre el que había al abrir la ficha
+    const { updates, descontado, exceso } = await window.VoucherSafe.updateVoucher(firebase.firestore(), v.id || v.bono || code, actual => {
+        const consumidoActual = parseFloat(actual.saldo_consumido ?? 0) || 0;
+        const saldoActual = Math.max(0, parseFloat(actual.saldo_disponible ?? ((parseFloat(actual.saldo_total ?? actual.importe ?? actual.precio ?? 0) || 0) - consumidoActual)) || 0);
+        const descontado = Math.min(saldoActual, formValues.price);
+        const exceso = Math.max(0, formValues.price - saldoActual);
+        const newConsumido = consumidoActual + descontado;
+        const newDisp = Math.max(0, saldoActual - descontado);
 
-    const movs = Array.isArray(v.movimientos_monedero) ? [...v.movimientos_monedero] : [];
-    movs.push({
-        id: 'mov_' + Math.random().toString(36).substr(2, 9),
-        tipo: 'consumo_directo',
-        fecha: nowIso,
-        concepto: formValues.concept,
-        importe_servicio: formValues.price,
-        importe_descontado: descontado,
-        exceso_a_pagar: exceso,
-        saldo_resultante: newDisp,
-        usuario: window.currentUser?.name || 'Recepción'
+        const movs = Array.isArray(actual.movimientos_monedero) ? [...actual.movimientos_monedero] : [];
+        movs.push({
+            id: 'mov_' + Math.random().toString(36).substr(2, 9),
+            tipo: 'consumo_directo',
+            fecha: nowIso,
+            concepto: formValues.concept,
+            importe_servicio: formValues.price,
+            importe_descontado: descontado,
+            exceso_a_pagar: exceso,
+            saldo_resultante: newDisp,
+            usuario: window.currentUser?.name || 'Recepción'
+        });
+
+        const updates = {
+            saldo_consumido: newConsumido,
+            saldo_disponible: newDisp,
+            estado: newDisp <= 0 ? 'completed' : 'partially',
+            movimientos_monedero: movs,
+            last_updated: nowIso
+        };
+        return { updates, descontado, exceso };
     });
-
-    const updates = {
-        saldo_consumido: newConsumido,
-        saldo_disponible: newDisp,
-        estado: newDisp <= 0 ? 'completed' : 'partially',
-        movimientos_monedero: movs,
-        last_updated: nowIso
-    };
-
-    const docId = v.id || v.bono || code;
-    await firebase.firestore().collection('spa_vouchers').doc(docId).update(updates);
     Object.assign(v, updates);
 
     setupVoucherMonederoUI(v);

@@ -610,7 +610,7 @@
         <div style="display:flex; align-items:center; gap:10px;">
             <i class="fas fa-calendar-check" style="color:var(--accent); font-size: 1.4rem;"></i>
             <h1 style="margin:0; font-size: 1.1rem; font-weight: 800; letter-spacing: -0.5px;">ZENITH SPA</h1>
-            <span class="global-version-badge" title="Gest-Spa / Zenith Manager v2.4.5 (01/01/2027)" style="font-size:0.65rem; font-weight:800; color:#1e293b; background:var(--accent); padding:2px 7px; border-radius:6px; letter-spacing:0.3px;">v2.4.5</span>
+            <span class="global-version-badge" title="Gest-Spa / Zenith Manager v2.4.6 (01/01/2027)" style="font-size:0.65rem; font-weight:800; color:#1e293b; background:var(--accent); padding:2px 7px; border-radius:6px; letter-spacing:0.3px;">v2.4.6</span>
             <button onclick="window.location.reload(true)"
                 style="background:none; border:none; color:white; opacity:0.5; padding:5px;"><i
                     class="fas fa-sync-alt"></i></button>
@@ -645,8 +645,9 @@
     <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js"></script>
     <script src="firebase-config.js?v=7"></script>
-    <script src="js/app-core.js?v=2.3.28"></script>
-    <script src="reservas-staff.js?v=2.3.28"></script>
+    <script src="js/app-core.js?v=2.4.6"></script>
+    <script src="reservas-staff.js?v=2.4.6"></script>
+    <script src="js/asistente.js?v=2.4.6" data-guia="terapeuta"></script>
     <script>
         const APP_VERSION = 'v8';
 
@@ -671,6 +672,7 @@
         let allStaffList = [];
         let serviceColorMap = {};
         let bookingsById = {};
+        let lastRefresh = 0;
 
         async function init() {
             try {
@@ -750,7 +752,9 @@
                 if (allStaffList.length === 0) allStaffList = await window.getActiveStaff();
 
                 if (allStaffList.length > 0 && !selectedStaffId) {
-                    selectedStaffId = allStaffList[0].id;
+                    // Cada móvil recuerda a su terapeuta
+                    const savedId = localStorage.getItem('zenith_disp_staff');
+                    selectedStaffId = (allStaffList.find(s => s.id === savedId) || allStaffList[0]).id;
                 }
 
                 renderStaffSelector();
@@ -772,6 +776,7 @@
 
         async function selectStaff(id) {
             selectedStaffId = id;
+            localStorage.setItem('zenith_disp_staff', id);
             renderStaffSelector();
             await refreshAgenda();
         }
@@ -792,7 +797,14 @@
             try {
                 const bookings = await window.getAllBookingsForDate(currentDate);
                 bookingsById = {};
-                bookings.forEach(x => { if (x && x.id) bookingsById[x.id] = x; });
+                bookings.forEach(x => {
+                    // Cada pantalla guarda el teléfono y las observaciones con un nombre distinto
+                    x.telefono = x.telefono || x.tel || '';
+                    x.obs = String(x.obs || x.observaciones || '');
+                    x.hora = String(x.hora || '');
+                    if (x.id) bookingsById[x.id] = x;
+                });
+                lastRefresh = Date.now();
                 const exceptions = await window.getDayExceptionsForDate(currentDate);
                 let scheduleData = null;
                 try { scheduleData = await window.getStaffScheduleForDate(staff, currentDate, exceptions); } catch (e) { console.warn('Schedule error:', e); }
@@ -838,6 +850,10 @@
                         <span class="status-badge ${workingToday ? 'status-working' : 'status-off'}">${workingToday ? 'Trabaja hoy' : 'Día libre'}</span>
                     </div>
                 `;
+
+                if (bookings.incomplete) {
+                    html += `<div style="background:#fee2e2; color:#991b1b; font-weight:700; padding:12px; border-radius:8px; margin:10px 0;">No se han podido leer todas las citas. Puede faltar alguna. Comprueba la conexión y pulsa otra vez tu nombre.</div>`;
+                }
 
                 // 2. TIMELINE (Calendar horizontal)
                 html += `<div class="timeline-wrapper">
@@ -910,10 +926,10 @@
                                     <div class="bk-time">${b.hora} <span class="bk-dur">(${dur}m)</span>${resId ? `<span class="bk-id">#${linkEscape(resId)}</span>` : ''}</div>
                                     <div class="bk-room" style="background:${sColor}20; color:${sColor};">${room}</div>
                                 </div>
-                                <div class="bk-service" style="color:${sColor};">${b.servicio || 'Servicio'}</div>
+                                <div class="bk-service" style="color:${sColor};">${linkEscape(b.servicio || 'Servicio')}</div>
                                 <div class="bk-client">
                                     <i class="fas fa-user-circle" style="opacity:0.6;"></i>
-                                    <span>${b.nombre || 'Cliente'}</span>
+                                    <span>${linkEscape(b.nombre || 'Cliente')}</span>
                                     ${obsIcon}
                                 </div>
                                 ${partnerInfo}
@@ -1087,6 +1103,11 @@
             const picker = document.getElementById('datePicker');
             if (e.target === picker) return;
             try { if (picker.showPicker) { e.preventDefault(); picker.showPicker(); } } catch (err) { /* el input transparente ya abre el calendario */ }
+        });
+
+        // Al volver a abrir el móvil se actualiza la agenda, como mucho cada 5 minutos para no gastar lecturas
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && lastRefresh && Date.now() - lastRefresh > 5 * 60 * 1000) refreshAgenda();
         });
 
         function setupPWA() {

@@ -29,6 +29,14 @@ async function renderVoucherHistory(bonoCode, internalValidations = []) {
 
     try {
         let allReservations = [];
+        // Una consulta fallida (o respondida sin conexión) no significa "sin reservas":
+        // el historial se devuelve marcado como incompleto para que nadie recalcule sesiones con él.
+        const failedCols = new Set();
+        const checkSnap = (snap, col) => {
+            if (snap?.metadata?.fromCache) failedCols.add(col);
+            return snap;
+        };
+        const failSnap = (col) => { failedCols.add(col); return []; };
         // Todas las colecciones de reservas del sistema (incluyendo Cabinas 1, 2, 3 y Cabinas general)
         const collections = [
             'reservas_spa',
@@ -86,14 +94,14 @@ async function renderVoucherHistory(bonoCode, internalValidations = []) {
             codesToSearch.forEach(codeVariant => {
                 queryPromises.push(
                     colRef.where("bono", "==", codeVariant).get()
-                        .then(snap => ({ snap, col }))
-                        .catch(() => ({ snap: [], col }))
+                        .then(snap => ({ snap: checkSnap(snap, col), col }))
+                        .catch(() => ({ snap: failSnap(col), col }))
                 );
                 if (spaAndRoomCols.includes(col)) {
                     queryPromises.push(
                         colRef.where("localizador", "==", codeVariant).get()
-                            .then(snap => ({ snap, col }))
-                            .catch(() => ({ snap: [], col }))
+                            .then(snap => ({ snap: checkSnap(snap, col), col }))
+                            .catch(() => ({ snap: failSnap(col), col }))
                     );
                 }
             });
@@ -102,13 +110,13 @@ async function renderVoucherHistory(bonoCode, internalValidations = []) {
                 codesToSearch.forEach(codeVariant => {
                     queryPromises.push(
                         colRef.where("campoBono", "==", codeVariant).get()
-                            .then(snap => ({ snap, col }))
-                            .catch(() => ({ snap: [], col }))
+                            .then(snap => ({ snap: checkSnap(snap, col), col }))
+                            .catch(() => ({ snap: failSnap(col), col }))
                     );
                     queryPromises.push(
                         colRef.where("referencia", "==", codeVariant).get()
-                            .then(snap => ({ snap, col }))
-                            .catch(() => ({ snap: [], col }))
+                            .then(snap => ({ snap: checkSnap(snap, col), col }))
+                            .catch(() => ({ snap: failSnap(col), col }))
                     );
                 });
             }
@@ -116,8 +124,8 @@ async function renderVoucherHistory(bonoCode, internalValidations = []) {
             if (clientEmail && clientEmail.includes('@')) {
                 queryPromises.push(
                     colRef.where("email", "==", clientEmail).get()
-                        .then(snap => ({ snap, col }))
-                        .catch(() => ({ snap: [], col }))
+                        .then(snap => ({ snap: checkSnap(snap, col), col }))
+                        .catch(() => ({ snap: failSnap(col), col }))
                 );
             }
         });
@@ -125,11 +133,12 @@ async function renderVoucherHistory(bonoCode, internalValidations = []) {
         // Consultar también base de datos de producción de Mesachef si está disponible
         const mesachefDb = typeof window.getMesachefFirestore === 'function' ? window.getMesachefFirestore() : null;
         if (mesachefDb) {
+            if (typeof window.ensureMesachefAuth === 'function') await window.ensureMesachefAuth();
             const mCol = mesachefDb.collection('reservas_restaurante');
             codesToSearch.forEach(codeVariant => {
-                queryPromises.push(mCol.where("campoBono", "==", codeVariant).get().then(snap => ({ snap, col: 'reservas_restaurante' })).catch(() => ({ snap: [], col: 'reservas_restaurante' })));
-                queryPromises.push(mCol.where("bono", "==", codeVariant).get().then(snap => ({ snap, col: 'reservas_restaurante' })).catch(() => ({ snap: [], col: 'reservas_restaurante' })));
-                queryPromises.push(mCol.where("referencia", "==", codeVariant).get().then(snap => ({ snap, col: 'reservas_restaurante' })).catch(() => ({ snap: [], col: 'reservas_restaurante' })));
+                queryPromises.push(mCol.where("campoBono", "==", codeVariant).get().then(snap => ({ snap: checkSnap(snap, 'MesaChef'), col: 'reservas_restaurante' })).catch(() => ({ snap: failSnap('MesaChef'), col: 'reservas_restaurante' })));
+                queryPromises.push(mCol.where("bono", "==", codeVariant).get().then(snap => ({ snap: checkSnap(snap, 'MesaChef'), col: 'reservas_restaurante' })).catch(() => ({ snap: failSnap('MesaChef'), col: 'reservas_restaurante' })));
+                queryPromises.push(mCol.where("referencia", "==", codeVariant).get().then(snap => ({ snap: checkSnap(snap, 'MesaChef'), col: 'reservas_restaurante' })).catch(() => ({ snap: failSnap('MesaChef'), col: 'reservas_restaurante' })));
             });
         }
 
@@ -203,8 +212,8 @@ async function renderVoucherHistory(bonoCode, internalValidations = []) {
                 spaAndRoomCols.forEach(col => {
                     siblingPromises.push(
                         db.collection(col).where("fecha", "==", date).get()
-                            .then(snap => ({ snap, col, rootId, client }))
-                            .catch(() => ({ snap: [], col, rootId, client }))
+                            .then(snap => ({ snap: checkSnap(snap, col), col, rootId, client }))
+                            .catch(() => ({ snap: failSnap(col), col, rootId, client }))
                     );
                 });
             });
@@ -273,6 +282,9 @@ async function renderVoucherHistory(bonoCode, internalValidations = []) {
         }
 
         // Ordenar por fecha y hora (más recientes o próximas primero)
+        allReservations.incomplete = failedCols.size > 0;
+        if (allReservations.incomplete) console.warn('[HISTORY] Lectura incompleta:', [...failedCols].join(', '));
+
         allReservations.sort((a, b) => {
             const dateA = new Date((a.fecha || '2000-01-01') + 'T' + (a.hora || '00:00'));
             const dateB = new Date((b.fecha || '2000-01-01') + 'T' + (b.hora || '00:00'));
@@ -286,6 +298,14 @@ async function renderVoucherHistory(bonoCode, internalValidations = []) {
         if (countBadge) {
             countBadge.textContent = `${allReservations.length} ${allReservations.length === 1 ? 'cita' : 'citas'}`;
             countBadge.style.display = "inline-block";
+        }
+
+        if (allReservations.length === 0 && allReservations.incomplete) {
+            contentDiv.innerHTML = `
+                <div style="font-size: 0.82rem; color: #92400e; background: #fffbeb; padding: 14px; border: 1px dashed #fcd34d; border-radius: 8px; text-align: center;">
+                    <i class="fas fa-exclamation-triangle" style="margin-right: 6px;"></i> No se ha podido leer todo el historial. Revisa la conexión y vuelve a abrir el bono.
+                </div>`;
+            return allReservations;
         }
 
         if (allReservations.length === 0) {
@@ -479,6 +499,6 @@ async function renderVoucherHistory(bonoCode, internalValidations = []) {
             loaderEl.style.display = "inline";
             loaderEl.innerText = "(Error al cargar historial)";
         }
-        return [];
+        return Object.assign([], { incomplete: true });
     }
 }

@@ -467,6 +467,9 @@ window.createPackReservations = async function (parentData, childItems) {
 
         if (isPrimary) {
             if (parentData.payment) childPayload.payment = parentData.payment;
+            ['monedero_descontado', 'pagado_con_monedero', 'importe_pendiente'].forEach(k => {
+                if (parentData[k] !== undefined) childPayload[k] = parentData[k];
+            });
             if (parentData.estado_pago) childPayload.estado_pago = parentData.estado_pago;
             if (parentData.descuento_aplicado) {
                 childPayload.descuento_aplicado = true;
@@ -494,114 +497,6 @@ window.createPackReservations = async function (parentData, childItems) {
     console.log(`[PACK] Created parent ${parentId} (${sharedResId}) with ${childIds.length} children:`, childIds);
 
     return { parentId, childIds, res_id: sharedResId };
-};
-
-/**
- * Updates voucher session usage when a multi-service pack is booked from a voucher.
- */
-window.updateVoucherSessionsForPack = async function (bonoId, activeItems = []) {
-    if (!bonoId || !window.db) return;
-    const cleanBonoId = String(bonoId).trim();
-    if (!cleanBonoId) return;
-
-    try {
-        let vRef = db.collection("spa_vouchers").doc(cleanBonoId);
-        let vDoc = await vRef.get();
-        if (!vDoc.exists) {
-            const vDocSpace = await db.collection("spa_vouchers").doc(cleanBonoId + ' ').get();
-            if (vDocSpace.exists) {
-                vDoc = vDocSpace;
-                vRef = vDocSpace.ref;
-            }
-        }
-        if (!vDoc.exists) return;
-
-        const vData = vDoc.data();
-        if (window.MonederoHelper && window.MonederoHelper.isMonedero(vData)) return;
-        const consumedCount = (Array.isArray(activeItems) && activeItems.length > 0) ? activeItems.length : 1;
-        const newUsedTotal = (parseInt(vData.sesiones_usadas, 10) || 0) + consumedCount;
-        const totalSesiones = parseInt(vData.sesiones_totales || vData.sesiones_total, 10) || 1;
-        const rawVEstado = String(vData.estado || '').toLowerCase().trim();
-        const updates = {
-            sesiones_usadas: newUsedTotal,
-            last_updated: new Date().toISOString()
-        };
-
-        const rawItems = Array.isArray(vData.items_desglosados)
-            ? vData.items_desglosados
-            : (Array.isArray(vData.desglosados) ? vData.desglosados : []);
-
-        if (rawItems.length > 0) {
-            const items = rawItems.map(it => ({ ...it }));
-            const complementRegex = /(botella|cava|vino|champagne|champán|ramo|flores|fruta|bombones|chocolate|detalle|benjamín|benjamin|regalo|extra|accesorio|toalla|albornoz|amenities|spa kit)/i;
-            const isItemComplement = (it) => (window.BonoSessionsHelper && typeof window.BonoSessionsHelper.isComplementVoucherItem === 'function')
-                ? window.BonoSessionsHelper.isComplementVoucherItem(it)
-                : (it.tipo === 'complemento' || it.reservable === false || complementRegex.test((it.name || it.nombre || '').toLowerCase()));
-            const isItemReservableUnused = (it) => {
-                const used = it.used ?? it.usadas ?? 0;
-                const total = it.sessions ?? it.sesiones ?? 1;
-                if (used >= total) return false;
-                const nm = (it.name || it.nombre || '').toLowerCase();
-                const sp = (Array.isArray(it.space) ? it.space[0] : (it.space || '')).toLowerCase();
-                if (isItemComplement(it) || sp === 'complemento' || sp === 'extra') return false;
-                if (sp === 'gimnasio' || sp === 'gym' || sp.includes('hotel') || sp.includes('rest')) return false;
-                return true;
-            };
-
-            let anyMatched = false;
-            (activeItems || []).forEach(act => {
-                const actName = (act.name || act.nombre || '').toLowerCase().trim();
-                const actSpace = (act.space || act.espacio || '').toLowerCase().trim();
-
-                // 1. Exact or substring name match
-                let matchIdx = items.findIndex(it => {
-                    if (!isItemReservableUnused(it)) return false;
-                    const itName = (it.name || it.nombre || '').toLowerCase().trim();
-                    return itName && actName && (itName === actName || actName.includes(itName) || itName.includes(actName));
-                });
-
-                // 2. Space match fallback (e.g. "MASAJE RELAX 30 MIN EN SUITE" in panacea vs "Encuentro Romántico (Masaje Relax 30 min)" in panacea)
-                if (matchIdx === -1 && actSpace) {
-                    matchIdx = items.findIndex(it => {
-                        if (!isItemReservableUnused(it)) return false;
-                        const rawSp = Array.isArray(it.space) ? it.space[0] : (it.space || '');
-                        const itSpace = String(rawSp).toLowerCase().trim();
-                        return itSpace && (itSpace === actSpace || itSpace.includes(actSpace) || actSpace.includes(itSpace));
-                    });
-                }
-
-                // 3. First unused reservable item fallback
-                if (matchIdx === -1) {
-                    matchIdx = items.findIndex(it => isItemReservableUnused(it));
-                }
-
-                if (matchIdx !== -1) {
-                    const currentUsed = items[matchIdx].used ?? items[matchIdx].usadas ?? 0;
-                    items[matchIdx].used = currentUsed + 1;
-                    items[matchIdx].usadas = items[matchIdx].used;
-                    anyMatched = true;
-                }
-            });
-
-            if (anyMatched) {
-                updates.items_desglosados = items;
-            }
-            if (rawVEstado !== 'anulado' && rawVEstado !== 'cancelled' && rawVEstado !== 'cancelado') {
-                const checkItems = items.filter(it => !isItemComplement(it));
-                const listToCheck = checkItems.length > 0 ? checkItems : items;
-                const allComplete = listToCheck.every(it => (it.used ?? it.usadas ?? 0) >= (it.sessions ?? it.sesiones ?? 1));
-                if (allComplete) updates.estado = 'completed';
-                else if (newUsedTotal > 0) updates.estado = 'partially';
-            }
-        } else if (rawVEstado !== 'anulado' && rawVEstado !== 'cancelled' && rawVEstado !== 'cancelado') {
-            updates.estado = newUsedTotal >= totalSesiones ? 'completed' : (newUsedTotal > 0 ? 'partially' : 'pending');
-        }
-
-        await vRef.update(updates);
-        console.log(`[BONO-PACK] Updated voucher ${cleanBonoId}: +${consumedCount} sessions (total used: ${newUsedTotal})`);
-    } catch (err) {
-        console.warn("[BONO-PACK] Error updating voucher sessions for pack:", err);
-    }
 };
 
 /**
@@ -651,36 +546,44 @@ window.reconcileVoucherBalanceIfDesynced = async function (bonoId, vData, exclud
         ];
 
         const queries = [];
+        // Una consulta fallida (o respondida sin conexión) no significa "sin reservas"
+        const failedCols = new Set();
+        const readCol = (col, query) => query.get()
+            .then(snap => {
+                if (snap?.metadata?.fromCache) failedCols.add(col);
+                return { col, snap };
+            })
+            .catch(() => { failedCols.add(col); return { col, snap: null }; });
         RESERVATION_COLS.forEach(col => {
             queries.push(
-                db.collection(col).where('bono', '==', cleanBonoId).get()
-                    .then(snap => ({ col, snap }))
-                    .catch(() => ({ col, snap: null }))
+                readCol(col, db.collection(col).where('bono', '==', cleanBonoId))
             );
             if (SPA_AND_ROOM_COLS.includes(col)) {
                 queries.push(
-                    db.collection(col).where('localizador', '==', cleanBonoId).get()
-                        .then(snap => ({ col, snap }))
-                        .catch(() => ({ col, snap: null }))
+                    readCol(col, db.collection(col).where('localizador', '==', cleanBonoId))
                 );
             }
         });
 
         const mesachefDb = typeof window.getMesachefFirestore === 'function' ? window.getMesachefFirestore() : null;
         if (mesachefDb) {
-            queries.push(
-                mesachefDb.collection('reservas_restaurante').where('bono', '==', cleanBonoId).get()
-                    .then(snap => ({ col: 'reservas_restaurante', snap }))
-                    .catch(() => ({ col: 'reservas_restaurante', snap: null }))
-            );
-            queries.push(
-                mesachefDb.collection('reservas_restaurante').where('campoBono', '==', cleanBonoId).get()
-                    .then(snap => ({ col: 'reservas_restaurante', snap }))
-                    .catch(() => ({ col: 'reservas_restaurante', snap: null }))
-            );
+            if (typeof window.ensureMesachefAuth === 'function') await window.ensureMesachefAuth();
+            const mesachefCol = mesachefDb.collection('reservas_restaurante');
+            queries.push(readCol('reservas_restaurante', mesachefCol.where('bono', '==', cleanBonoId)));
+            queries.push(readCol('reservas_restaurante', mesachefCol.where('campoBono', '==', cleanBonoId)));
         }
 
         const results = await Promise.all(queries);
+        if (failedCols.size > 0) {
+            console.warn(`[BONO-RECONCILE] ${cleanBonoId}: lectura incompleta (${[...failedCols].join(', ')}). Se conservan las sesiones guardadas.`);
+            return {
+                total,
+                used: storedUsed,
+                balance: Math.max(0, total - storedUsed),
+                reconciled: false,
+                previousUsed: storedUsed
+            };
+        }
         const seenKeys = new Set();
         const seenDocIds = new Set();
         const activeReservations = [];
@@ -771,99 +674,6 @@ window.reconcileVoucherBalanceIfDesynced = async function (bonoId, vData, exclud
         reconciled: false,
         previousUsed: storedUsed
     };
-};
-
-/**
- * Refunds voucher sessions and decrements matching `items_desglosados` usage when
- * a single or pack reservation is cancelled.
- */
-window.refundVoucherSessionsOnCancel = async function (bonoId, refundCount = 1, serviceName = null, isFullPackCancel = false) {
-    const cleanBonoId = String(bonoId || '').trim();
-    if (!cleanBonoId || !window.db) return;
-
-    try {
-        let vRef = db.collection('spa_vouchers').doc(cleanBonoId);
-        let vDoc = await vRef.get();
-        if (!vDoc.exists) {
-            const vDocSpace = await db.collection('spa_vouchers').doc(cleanBonoId + ' ').get();
-            if (vDocSpace.exists) {
-                vDoc = vDocSpace;
-                vRef = vDocSpace.ref;
-            }
-        }
-        if (!vDoc.exists) return;
-
-        const vData = vDoc.data() || {};
-        if ((window.MonederoHelper && window.MonederoHelper.isMonedero(vData)) || vData.tipo_bono === 'monedero' || vData.es_monedero === true) {
-            return;
-        }
-
-        const refundAmt = Math.max(1, parseInt(refundCount) || 1);
-        const prevUsed = parseInt(vData.sesiones_usadas) || 0;
-        const newUsed = Math.max(0, prevUsed - refundAmt);
-        const newEstado = String(vData.estado || '').toLowerCase() === 'expired'
-            ? 'expired'
-            : (newUsed === 0 ? 'pending' : 'partially');
-
-        const rawItems = Array.isArray(vData.items_desglosados)
-            ? vData.items_desglosados
-            : (Array.isArray(vData.desglosados) ? vData.desglosados : []);
-
-        const updates = {
-            sesiones_usadas: newUsed,
-            estado: newEstado,
-            last_updated: new Date().toISOString(),
-            manual_update: true
-        };
-
-        if (rawItems.length > 0) {
-            const items = rawItems.map(it => ({ ...it }));
-            let remainingToRefund = refundAmt;
-            const hasValidations = (it) => Array.isArray(it.validations) && it.validations.length > 0;
-            const decItem = (it, maxDec) => {
-                const cur = parseInt(it.used ?? it.usadas) || 0;
-                if (cur <= 0 || maxDec <= 0) return 0;
-                const dec = Math.min(cur, maxDec);
-                it.used = cur - dec;
-                it.usadas = it.used;
-                return dec;
-            };
-
-            if (newUsed === 0) {
-                items.forEach(it => {
-                    if (!hasValidations(it)) {
-                        it.used = 0;
-                        it.usadas = 0;
-                    }
-                });
-            } else if (!isFullPackCancel && serviceName) {
-                const normSvc = String(serviceName).toLowerCase().trim();
-                for (const it of items) {
-                    if (remainingToRefund <= 0) break;
-                    const itName = String(it.name || it.nombre || '').toLowerCase().trim();
-                    if (itName && (itName === normSvc || normSvc.includes(itName) || itName.includes(normSvc))) {
-                        remainingToRefund -= decItem(it, remainingToRefund);
-                    }
-                }
-                for (const it of items) {
-                    if (remainingToRefund <= 0) break;
-                    remainingToRefund -= decItem(it, remainingToRefund);
-                }
-            } else {
-                for (const it of items) {
-                    if (remainingToRefund <= 0) break;
-                    remainingToRefund -= decItem(it, remainingToRefund);
-                }
-            }
-
-            updates.items_desglosados = items;
-        }
-
-        await vRef.update(updates);
-        console.log(`[BONO-REFUND] ${cleanBonoId}: sesiones_usadas ${prevUsed} -> ${newUsed} (estado: ${newEstado})`);
-    } catch (err) {
-        console.warn('[BONO-REFUND] Error reembolsando sesiones al cancelar:', err);
-    }
 };
 
 /**
@@ -981,7 +791,9 @@ window.syncPackReservationsOnEdit = async function (id, existingRes, payload, pa
                 batch.update(db.collection(prevColl).doc(targetDocId), {
                     status: 'anulada',
                     cancelled_at: nowIso,
-                    updated_at: nowIso
+                    updated_at: nowIso,
+                    // El cobro del monedero pasa al servicio que se está guardando
+                    ...(payload.monedero_descontado !== undefined ? { monedero_descontado: 0, pagado_con_monedero: 0 } : {})
                 });
             }
             continue;
@@ -1024,7 +836,15 @@ window.syncPackReservationsOnEdit = async function (id, existingRes, payload, pa
             itemPayload.precio_pax = 0;
             itemPayload.precio_total = 0;
             itemPayload.sesiones_consumidas = 0;
-            if (!matchedSibling) itemPayload.created_at = nowIso;
+            if (payload.monedero_descontado !== undefined) {
+                itemPayload.monedero_descontado = 0;
+                itemPayload.pagado_con_monedero = 0;
+            }
+            if (!matchedSibling) {
+                itemPayload.created_at = nowIso;
+                // Servicio añadido a un pack que consume una sesión por servicio
+                if (parentId !== id && !String(id).startsWith(`${parentId}_phase_`)) itemPayload.sesiones_bono = 1;
+            }
         }
 
         if (needsStaff) {
@@ -1309,6 +1129,7 @@ window.ensurePackChildrenSyncedForDate = async function (date, preloadedDocs = n
 /**
  * Recovers a missing voucher/bono code for a reservation by checking alternate fields,
  * parent pack document, observations, or matching client name in `spa_vouchers`.
+ * Por nombre solo se asigna si coincide exactamente y no hay duda entre varios bonos.
  */
 let _voucherRecoveryCache = null;
 window.recoverMissingBonoCode = async function (res, targetColl = null) {
@@ -1364,28 +1185,24 @@ window.recoverMissingBonoCode = async function (res, targetColl = null) {
         if (!targetClient || targetClient.length < 3) return "";
 
         const candidates = _voucherRecoveryCache.filter(v => {
-            if (v.estado === 'anulado') return false;
-            const vClient = normStr(v.cliente || v.comprador || v.beneficiario || v.nombre || "");
-            if (!vClient) return false;
-            return vClient === targetClient || vClient.includes(targetClient) || targetClient.includes(vClient);
+            if (['anulado', 'anulada', 'cancelled', 'cancelado'].includes(String(v.estado || '').toLowerCase().trim())) return false;
+            return [v.cliente, v.comprador, v.beneficiario, v.nombre].some(n => normStr(n) === targetClient);
         });
 
         if (candidates.length === 0) return "";
 
-        // Prefer candidate matching the reservation's service/pack name, exact client name, and active status
+        // Con varios bonos del mismo cliente, solo vale si uno (y solo uno) corresponde al servicio
         const targetSvc = normStr(res.pack_origen || res.parent_service || res.servicio || "").replace(/^pack\s+/, "");
-        const scored = candidates.map(v => {
-            let score = 0;
-            const vClient = normStr(v.cliente || v.comprador || v.beneficiario || v.nombre || "");
+        const matches = candidates.length === 1 ? candidates : candidates.filter(v => {
             const vp = normStr(v.producto || v.nombre || "");
-            if (vClient === targetClient) score += 50;
-            else score += 10;
-            if (targetSvc && vp && (vp.includes(targetSvc) || targetSvc.includes(vp))) score += 100;
-            if (v.estado !== 'completed') score += 20;
-            return { v, score };
-        }).sort((a, b) => b.score - a.score);
+            return targetSvc && vp && (vp.includes(targetSvc) || targetSvc.includes(vp));
+        });
+        if (matches.length !== 1) {
+            console.warn(`[BONO RECOVERY] ${candidates.length} bonos posibles para la reserva ${res.id || ''}: no se asigna ninguno.`);
+            return "";
+        }
 
-        const best = scored[0].v;
+        const best = matches[0];
         const recovered = String(best.bono || best.codigo || best.localizador || best._id || "").trim();
         if (recovered && res.id) {
             const colToUpdate = targetColl || res.collection || res._collection || getCollectionForSpaceCore(res.sala);
@@ -1442,6 +1259,7 @@ window.cancelPackReservation = async function (parentId, specificChildId = null)
     const batch = db.batch();
     const nowIso = new Date().toISOString();
     const updatedIds = new Set();
+    const docs = []; // estado previo de cada servicio, para devolver su bono una sola vez
 
     // 2. Cancel all children by explicit ID across all collections
     for (const childId of childIds) {
@@ -1455,6 +1273,7 @@ window.cancelPackReservation = async function (parentId, specificChildId = null)
                         cancelled_at: nowIso
                     });
                     updatedIds.add(childId);
+                    docs.push({ ...childDoc.data(), id: childId, _collection: col });
                     break;
                 }
             } catch (colErr) {
@@ -1474,6 +1293,7 @@ window.cancelPackReservation = async function (parentId, specificChildId = null)
                         cancelled_at: nowIso
                     });
                     updatedIds.add(doc.id);
+                    docs.push({ ...doc.data(), id: doc.id, _collection: col });
                 }
             });
         } catch (queryErr) {
@@ -1505,7 +1325,7 @@ window.cancelPackReservation = async function (parentId, specificChildId = null)
         );
     }
 
-    return { parentId, cancelledCount: updatedIds.size };
+    return { parentId, cancelledCount: updatedIds.size, docs };
 };
 
 function formatDateToISO(dateStr) {

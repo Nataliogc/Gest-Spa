@@ -827,6 +827,11 @@
             font-size: 0.65rem;
             font-weight: 800;
         }
+
+        /* Las confirmaciones deben verse por encima de la ficha de la cita */
+        .swal2-container {
+            z-index: 10000 !important;
+        }
     </style>
 </head>
 
@@ -836,7 +841,7 @@
     <div class="sidebar">
         <div style="display: flex; align-items: center; gap: 15px;">
             <img src="logo-spa.jpg" alt="Cumbria Bienestar" style="height: 65px; width: auto; object-fit: contain;">
-            <span class="global-version-badge" title="Gest-Spa / Zenith Manager v2.4.5 (01/01/2027)">v2.4.5</span>
+            <span class="global-version-badge" title="Gest-Spa / Zenith Manager v2.4.6 (01/01/2027)">v2.4.6</span>
         </div>
 
         <ul class="nav-links" style="flex:1;">
@@ -994,7 +999,12 @@
     <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
     <script src="firebase-config.js?v=4"></script>
-    <script src="reservas-staff.js?v=2.3.28"></script>
+    <script src="reservas-staff.js?v=2.4.6"></script>
+    <script src="js/payment-safe.js?v=2.4.6"></script>
+    <script src="js/bono-sessions-helper.js?v=2.4.6"></script>
+    <script src="js/voucher-safe.js?v=2.4.6"></script>
+    <script src="js/asistente.js?v=2.4.6" data-guia="planning"></script>
+    <script src="js/monedero-helper.js?v=2.4.6"></script>
 
     <script>
         // ============================================
@@ -2219,13 +2229,13 @@
                 cancelButtonText: 'Cancelar'
             }).then((result) => {
                 if (result.isConfirmed) {
-                    db.collection(currentEditingCollection).doc(currentEditingId).delete().then(() => {
+                    window.VoucherSafe.deleteReservation(db, currentEditingCollection, currentEditingId).then(() => {
                         closeDetailPanel();
                         renderGrid(); // Refresh grid
                         Swal.fire('Borrado', 'La reserva ha sido eliminada.', 'success');
                     }).catch(error => {
                         console.error("Error deleting booking:", error);
-                        Swal.fire('Error', 'No se pudo eliminar la reserva', 'error');
+                        Swal.fire('Error', 'No se pudo eliminar la reserva: ' + error.message, 'error');
                     });
                 }
             })
@@ -2254,7 +2264,7 @@
 
             if (result.isConfirmed) {
                 try {
-                    await db.collection(collection).doc(bookingId).delete();
+                    await window.VoucherSafe.deleteReservation(db, collection, bookingId);
                     Swal.fire({
                         title: 'Eliminada',
                         text: 'La cita ha sido eliminada correctamente.',
@@ -2276,6 +2286,23 @@
             }
         }
 
+        async function findBono(code) {
+            const direct = await db.collection("spa_vouchers").doc(code).get();
+            if (direct.exists) return direct.data();
+            const snap = await db.collection("spa_vouchers").where("localizador", "==", code).get();
+            return snap.empty ? null : snap.docs[0].data();
+        }
+
+        /** Lo que queda en el bono. problem = motivo por el que no se puede usar, o '' */
+        function bonoStatus(v) {
+            const total = parseInt(v.sesiones_totales || v.sesiones_total, 10) || 1;
+            const left = Math.max(0, total - (parseInt(v.sesiones_usadas, 10) || 0));
+            const isMonedero = window.MonederoHelper.isMonedero(v);
+            const problem = !window.VoucherSafe.isActive({ status: v.estado }) ? 'Este bono está anulado.'
+                : (!isMonedero && left <= 0 ? `Bono agotado: no quedan sesiones (${total} de ${total} usadas).` : '');
+            return { problem, text: isMonedero ? `${window.MonederoHelper.getSaldoDisponible(v).toFixed(2)} € disponibles` : `${left} de ${total} sesiones disponibles` };
+        }
+
         async function checkBonoLive(bonoCode) {
             const infoEl = document.getElementById('bono-balance-info');
             if (!infoEl) return;
@@ -2285,26 +2312,15 @@
             }
             const cleanCode = bonoCode.trim();
             try {
-                let voucherDoc = null;
-                const docRef = await db.collection("spa_vouchers").doc(cleanCode).get();
-                if (docRef.exists) {
-                    voucherDoc = docRef.data();
-                } else {
-                    const snap = await db.collection("spa_vouchers").where("localizador", "==", cleanCode).get();
-                    if (!snap.empty) {
-                        voucherDoc = snap.docs[0].data();
-                    }
-                }
+                const voucherDoc = await findBono(cleanCode);
 
                 if (voucherDoc) {
                     const clientName = voucherDoc.cliente || voucherDoc.beneficiario || 'Sin titular';
-                    const totalSes = parseInt(voucherDoc.total_sesiones || voucherDoc.sesiones || 1);
-                    const usedSes = parseInt(voucherDoc.sesiones_usadas || 0);
-                    const leftSes = Math.max(0, totalSes - usedSes);
+                    const { problem, text } = bonoStatus(voucherDoc);
 
                     infoEl.innerHTML = `
-                        <div style="background:#dcfce7; border:1px solid #86efac; border-radius:6px; padding:6px 10px; font-size:0.75rem; color:#166534; font-weight:700;">
-                            <i class="fas fa-check-circle"></i> Bono Válido: ${leftSes} de ${totalSes} sesiones disponibles (${clientName})
+                        <div style="${problem ? 'background:#fff2f2; border:1px solid #fca5a5; color:#b91c1c;' : 'background:#dcfce7; border:1px solid #86efac; color:#166534;'} border-radius:6px; padding:6px 10px; font-size:0.75rem; font-weight:700;">
+                            <i class="fas ${problem ? 'fa-exclamation-circle' : 'fa-check-circle'}"></i> ${problem || `Bono Válido: ${text}`} (${clientName})
                         </div>
                     `;
                 } else {
@@ -2332,6 +2348,21 @@
             button.disabled = true;
             try { await submitQuickBooking(staffId, dateStr, true); }
             finally { button.disabled = false; }
+        }
+
+        // Cambios de monedero desde la ficha rápida. Devuelve los campos de pago que debe llevar la reserva.
+        async function settleBookingMonedero(prev, next, collection) {
+            if (prev && prev.is_pack_element && parseFloat(prev.monedero_descontado) > 0 && next.origen !== prev.origen) {
+                throw new Error('Este servicio lleva el cobro del monedero de todo el pack. Cámbialo desde Reservas.');
+            }
+            const samePrice = prev && Math.abs((parseFloat(prev.precio_total || prev.precio) || 0) - (next.precio || 0)) < 0.01;
+            if (samePrice && prev.origen === next.origen && String(prev.bono || '').trim() === String(next.bono || '').trim()) {
+                // Nada que cobrar: se conserva el estado de pago que puso el monedero
+                return parseFloat(prev.monedero_descontado) > 0
+                    ? { estado_pago: prev.estado_pago || 'pagado', importe_pendiente: prev.importe_pendiente || 0 } : {};
+            }
+            const fields = await window.VoucherSafe.settleMonedero({ db, prev, next, id: prev ? prev.id : null, collection, total: next.precio });
+            return fields ? { ...fields, precio_total: next.precio } : {};
         }
 
         async function submitQuickBooking(staffId, dateStr, openPayGold = false) {
@@ -2366,6 +2397,24 @@
             if (!room) {
                 Swal.fire('Error', 'Selecciona una sala', 'error');
                 return;
+            }
+
+            // Un bono nuevo en la cita tiene que tener sesiones; el que ya llevaba no se vuelve a comprobar
+            const bonoCode = document.getElementById('res-bono')?.value.trim() || '';
+            const ownBono = (currentEditingId && currentBookingData && currentBookingData.origen === 'bono')
+                ? String(currentBookingData.bono || currentBookingData.num_bono || currentBookingData.localizador || '').trim() : '';
+            if (origin === 'bono' && bonoCode && bonoCode !== ownBono) {
+                try {
+                    const voucher = await findBono(bonoCode);
+                    const problem = voucher ? bonoStatus(voucher).problem : '';
+                    if (problem) {
+                        Swal.fire('No se puede usar el bono', problem, 'error');
+                        return;
+                    }
+                } catch (e) {
+                    Swal.fire('Error', 'No se pudo comprobar el bono. Revisa la conexión y vuelve a guardar.', 'error');
+                    return;
+                }
             }
 
             // Check for duplicate client bookings or overlapping bookings on the same day/time
@@ -2452,7 +2501,8 @@
 
             // Combine fields to payload
             // Combine fields to payload
-            const serviceName = document.getElementById('res-service').options[document.getElementById('res-service').selectedIndex]?.text || service;
+            // El texto de la lista lleva duración y precio: el nombre del servicio es el valor
+            const serviceName = service || document.getElementById('res-service').options[document.getElementById('res-service').selectedIndex]?.text || '';
 
             const bonoVal = document.getElementById('res-bono')?.value.trim() || '';
 
@@ -2484,6 +2534,15 @@
             };
 
             try {
+                // Bono: se cobra, corrige o devuelve según lo que tuviera antes la reserva
+                const prevBooking = (currentEditingId && typeof currentBookingData !== 'undefined' && currentBookingData)
+                    ? { ...currentBookingData, id: currentEditingId, bono: currentBookingData.bono || currentBookingData.num_bono || currentBookingData.localizador || currentBookingData.voucher || currentBookingData.bono_id || '' } : null;
+                const nextBooking = { ...payload, status: prevBooking ? prevBooking.status : 'confirmada' };
+                const monFields = await settleBookingMonedero(prevBooking, nextBooking, room);
+                Object.assign(payload, monFields);
+                const sessionCount = prevBooking ? (window.VoucherSafe.sessionsOf(prevBooking) || 1) : 1;
+                if (origin === 'bono' && bonoVal && !(prevBooking && prevBooking.origen === 'bono')) payload.sesiones_consumidas = 1;
+
                 if (currentEditingId && currentEditingCollection) {
                     // === UPDATE MODE ===
                     const targetCollection = room;
@@ -2492,22 +2551,18 @@
                         // Same collection update
                         await db.collection(targetCollection).doc(currentEditingId).update(payload);
                     } else {
-                        // Move collection (delete old, create new)
-                        // Merge with old data to preserve hidden fields (e.g. payments, status)
+                        // Cambio de sala en una sola operación: si falla, la reserva original se conserva
+                        const roomCode = collectionToModuleType(targetCollection);
+                        Object.assign(payload, { collection: targetCollection, sala: roomCode, _moduleCode: roomCode });
+                        await window.PaymentSafe.moveReservation(db, currentEditingCollection, targetCollection, currentEditingId, payload, { requireSource: true });
+                        currentEditingCollection = targetCollection;
+                        // Datos completos para el cobro PayGold posterior
                         if (typeof currentBookingData !== 'undefined' && currentBookingData) {
                             // Merge but form values take precedence
                             payload = { ...currentBookingData, ...payload };
                             delete payload._id;
                             delete payload._collection;
                         }
-
-                        await db.collection(currentEditingCollection).doc(currentEditingId).delete();
-                        // Ensure created_at exists
-                        if (!payload.created_at) payload.created_at = new Date();
-
-                        const moved = await db.collection(targetCollection).add(payload);
-                        currentEditingId = moved.id;
-                        currentEditingCollection = targetCollection;
                     }
 
                     if (!openPayGold) Swal.fire('Actualizado', 'La reserva ha sido actualizada correctamente', 'success');
@@ -2524,6 +2579,8 @@
                     if (!openPayGold) Swal.fire('Guardado', 'La reserva se ha guardado correctamente', 'success');
                 }
 
+                await window.VoucherSafe.settleSessions({ prev: prevBooking, next: nextBooking, newCount: sessionCount });
+
                 if (openPayGold) {
                     window.currentEditingId = currentEditingId;
                     window.currentModule = { collection: currentEditingCollection, name: serviceName };
@@ -2537,7 +2594,7 @@
 
             } catch (error) {
                 console.error("Error saving booking:", error);
-                Swal.fire('Error', 'Hubo un error al guardar la reserva', 'error');
+                Swal.fire('Error', 'No se pudo guardar la reserva: ' + (error.message || error), 'error');
             }
         }
 
