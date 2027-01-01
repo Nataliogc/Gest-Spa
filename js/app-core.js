@@ -2716,6 +2716,15 @@ window.remindMissingMeal = async function (id, payload) {
     }
 };
 
+/** Pone en la reserva el teléfono del bono si está vacío. voucher = ficha ya leída: no consulta nada más. */
+window.fillPhoneFromVoucher = function (code, voucher) {
+    const input = document.getElementById('res-tel');
+    if (!input || input.value.trim() || document.getElementById('res-origen')?.value !== 'bono'
+        || document.getElementById('res-bono')?.value.trim() !== code) return;
+    const digits = String(voucher.telefono || voucher.billing?.phone || '').replace(/\D/g, '').replace(/^(00)?34(?=\d{9}$)/, '');
+    input.value = digits.replace(/(\d{3})(?=\d)/g, '$1 ');
+};
+
 /** Avisa si se reserva para más personas de las que pagó el bono. soldPax = 0: no se sabe, no avisa. */
 window.watchSoldPax = function (soldPax) {
     const input = document.getElementById('res-pax');

@@ -8,6 +8,14 @@
 (function () {
     let currentVoucherCode = null;
 
+    /** Vuelve a leer la ficha del bono que haya debajo: si no, enseñaría (y guardaría) datos antiguos. */
+    function refreshVoucherCard(code) {
+        const voucherModal = document.getElementById('voucher-modal');
+        if (!code || !voucherModal || voucherModal.style.display !== 'flex' || typeof openVoucherManagement !== 'function') return false;
+        setTimeout(() => openVoucherManagement(code), 300);
+        return true;
+    }
+
     window.openReservationDrawer = function (url, info = {}) {
         const backdrop = document.getElementById('reservation-drawer-backdrop');
         const drawer = document.getElementById('reservation-drawer');
@@ -164,11 +172,7 @@
 
             // Actualizar vista de bonos automáticamente si estaba abierta la ficha
             if (voucherCode) {
-                const voucherModal = document.getElementById('voucher-modal');
-                if (voucherModal && voucherModal.style.display === 'flex' && typeof openVoucherManagement === 'function') {
-                    console.log('[DRAWER] Refrescando modal de bono activo:', voucherCode);
-                    setTimeout(() => openVoucherManagement(voucherCode), 300);
-                } else if (typeof loadBonos === 'function') {
+                if (!refreshVoucherCard(voucherCode) && typeof loadBonos === 'function') {
                     setTimeout(() => loadBonos(), 300);
                 }
             }
@@ -179,6 +183,7 @@
                 setTimeout(() => renderGrid(), 350);
             }
         } else if (event.data.type === 'GEST_SPA_CLOSE_DRAWER') {
+            if (event.data.refresh) refreshVoucherCard(currentVoucherCode);
             window.closeReservationDrawer();
             if (event.data.refresh && typeof renderGrid === 'function') {
                 setTimeout(() => renderGrid(), 350);

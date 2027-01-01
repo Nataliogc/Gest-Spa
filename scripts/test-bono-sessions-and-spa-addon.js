@@ -427,14 +427,14 @@ console.log('--- TEST: BONO SESSIONS HELPER, NO DOUBLE DEDUCTION & INCLUDED SPA 
     for (const file of ['bonos.html', 'reservas-salas.html', 'reservas-spa.html', 'reservas.html']) {
         const html = fs.readFileSync(path.join(rootDir, file), 'utf8');
         assert(html.includes('bono-sessions-helper.js?v=2.4.15'), `${file} must load bono-sessions-helper.js?v=2.4.15`);
-        assert(html.includes('app-core.js?v=2.4.15'), `${file} must load app-core.js?v=2.4.15`);
+        assert(html.includes('app-core.js?v=2.4.16'), `${file} must load app-core.js?v=2.4.16`);
         for (const [, code] of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)) {
             if (code.trim()) new vm.Script(code, { filename: file });
         }
     }
 
     const bonosHtml = fs.readFileSync(path.join(rootDir, 'bonos.html'), 'utf8');
-    assert(bonosHtml.includes('bonos.js?v=2.4.15'), 'bonos.html must load bonos.js?v=2.4.15');
+    assert(bonosHtml.includes('bonos.js?v=2.4.16'), 'bonos.html must load bonos.js?v=2.4.16');
 
     for (const bookingFile of ['reservas-salas.html', 'reservas-spa.html', 'reservas.html']) {
         const html = fs.readFileSync(path.join(rootDir, bookingFile), 'utf8');

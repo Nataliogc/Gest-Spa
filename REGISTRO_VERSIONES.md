@@ -8,7 +8,7 @@ Este documento mantiene el **control de versión única y global** para todo el 
 
 | Parámetro | Valor Actual |
 | :--- | :--- |
-| **Versión Global del Sistema** | **`v2.4.15`** |
+| **Versión Global del Sistema** | **`v2.4.16`** |
 | **Fecha de Última Actualización** | **01/01/2027** |
 | **Estado General** | Operativo en Producción |
 
@@ -47,6 +47,11 @@ Cualquier cambio en los siguientes módulos impacta en la versión global:
 ---
 
 ## 📝 Historial Unificado de Versiones
+
+### [v2.4.16] - 01/01/2027
+- **Tipo:** PATCH
+- **Archivos:** `js/app-core.js`, `js/asistente.js`, `js/bonos.js`, `js/reservation-drawer.js`, `reservas-salas.html`, `reservas-spa.html`, `reservas.html`
+- **Descripción:** La ficha del bono se actualiza al anular una cita, no se guarda sobre un bono que ha cambiado y el teléfono pasa a la reserva
 
 ### [v2.4.15] - 01/01/2027
 - **Tipo:** PATCH

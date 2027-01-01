@@ -498,7 +498,7 @@
         <!-- LEFT: Cumbria Logo -->
         <div style="display: flex; align-items: center; gap: 15px;">
             <img src="logo-spa.jpg" alt="Cumbria Bienestar" style="height: 65px; width: auto; object-fit: contain;">
-            <span class="global-version-badge" title="Gest-Spa / Zenith Manager v2.4.15 (01/01/2027)">v2.4.15</span>
+            <span class="global-version-badge" title="Gest-Spa / Zenith Manager v2.4.16 (01/01/2027)">v2.4.16</span>
         </div>
 
         <ul class="nav-links" style="flex:1;">
@@ -1357,10 +1357,10 @@
 
     <!-- Dexie loaded by db-local.js -->
     <!-- <script src="https://unpkg.com/dexie@latest/dist/dexie.js"></script> -->
-    <script src="js/app-core.js?v=2.4.15"></script>
+    <script src="js/app-core.js?v=2.4.16"></script>
     <script src="js/bono-sessions-helper.js?v=2.4.15"></script>
     <script src="js/voucher-safe.js?v=2.4.12"></script>
-    <script src="js/asistente.js?v=2.4.15" data-guia="reservas" data-alert="1"></script>
+    <script src="js/asistente.js?v=2.4.16" data-guia="reservas" data-alert="1"></script>
     <script src="js/puesto.js?v=2.4.11"></script>
     <script src="js/monedero-helper.js?v=2.4.6"></script>
     <script src="js/payment-safe.js?v=2.4.6"></script>
@@ -2127,6 +2127,7 @@
                 if (!doc.exists) return;
 
                 const data = doc.data();
+                window.fillPhoneFromVoucher(cleanBonoId, data);
 
                 // Mostrar aviso visual
                 let notice = document.getElementById("v-balance-notice");
@@ -5704,7 +5705,7 @@
                     await window.VoucherSafe.releasePack(cancelRes.docs);
 
                     showToast("Pack anulado correctamente", "success");
-                    closeModal();
+                    closeModal(false, true);
                     loadReservas(document.getElementById("main-date-picker").value);
                     return;
                 } catch (err) {
@@ -5745,7 +5746,7 @@
                 // Devuelve sesiones o monedero si es bono
                 if (previous) await window.VoucherSafe.release(previous);
 
-                closeModal();
+                closeModal(false, true);
                 loadReservas(document.getElementById("main-date-picker").value);
             } catch (err) {
                 Swal.fire('Error', "Error al anular: " + err.message, 'error');
@@ -5801,7 +5802,7 @@
                 await window.remindMissingMeal?.(id, { ...resData, status: 'confirmada' });
 
                 showToast("Reserva reactivada correctamente", "success");
-                closeModal();
+                closeModal(false, true);
                 loadReservas(document.getElementById("main-date-picker").value);
             } catch (err) {
                 alert("Error al reactivar: " + err.message);
@@ -5829,7 +5830,7 @@
             } catch (err) { alert(err.message); }
         }
 
-        function closeModal(fromUserCancel = false) {
+        function closeModal(fromUserCancel = false, refreshParent = false) {
             document.getElementById("booking-modal").style.display = "none";
             window.currentEditingId = null; // Clear global ID
             window._autoOpenedEditId = null;
@@ -5857,9 +5858,9 @@
 
             // Si el usuario canceló manualmente y estamos dentro del Drawer, cerrar Drawer
             const isModalOnly = document.body.classList.contains('is-modal-only') || document.documentElement.classList.contains('is-modal-only') || window.location.search.includes('modal=1');
-            if ((fromUserCancel || isModalOnly) && window.parent && window.parent !== window) {
+            if ((fromUserCancel || isModalOnly || refreshParent) && window.parent && window.parent !== window) {
                 try {
-                    window.parent.postMessage({ type: 'GEST_SPA_CLOSE_DRAWER' }, '*');
+                    window.parent.postMessage({ type: 'GEST_SPA_CLOSE_DRAWER', refresh: !!refreshParent }, '*');
                 } catch (eMsg) {}
             }
 

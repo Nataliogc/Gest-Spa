@@ -3772,6 +3772,7 @@ async function openVoucherManagement(code) {
     // Hasta que termine de cargar no se enseñan datos de fábrica ni los del bono anterior
     state.openVoucher = null;
     state.voucherUsageMismatch = null;
+    state.openUsage = null;
     state.voucherHistory = [];
     const loadingBadge = document.getElementById("vm-status-badge");
     loadingBadge.textContent = 'CARGANDO…';
@@ -3819,6 +3820,7 @@ async function openVoucherManagement(code) {
             if (doc && doc.exists) {
                 const fresh = doc.data();
                 fresh.id = doc.id; // Asegurar ID
+                state.openUsage = { id: doc.id, key: voucherUsageKey(fresh) };
 
                 // Actualizar caché local de estado para persistencia en esta sesión
                 let localIndex = state.bonos.findIndex(b => b.bono === code || b.codigo === code);
@@ -5368,6 +5370,24 @@ function getLostServiceProblem(v, items) {
     return intact ? '' : 'El bono está cobrado: no se pueden cambiar sus servicios.';
 }
 
+/** Lo que gastan o devuelven las citas: si cambia con la ficha abierta, guardar lo desharía. */
+const voucherUsageKey = v => [
+    parseInt(v.sesiones_usadas, 10) || 0,
+    (Array.isArray(v.items_desglosados) ? v.items_desglosados : []).reduce((sum, it) => sum + itemUsedOf(it), 0),
+    isAnnulled(v)
+].join('|');
+
+async function hasVoucherChangedSinceOpen() {
+    const opened = state.openUsage;
+    if (!opened) return false;
+    try {
+        const snap = await db.collection('spa_vouchers').doc(opened.id).get();
+        return snap.exists && !snap.metadata.fromCache && voucherUsageKey(snap.data()) !== opened.key;
+    } catch (err) {
+        return false; // sin conexión se sigue guardando como siempre
+    }
+}
+
 async function saveVoucherChanges() {
     let btn, btnText, originalText;
 
@@ -5594,6 +5614,11 @@ async function saveVoucherChanges() {
 
         btn.disabled = true;
         btnText.textContent = "GUARDANDO...";
+
+        if (await hasVoucherChangedSinceOpen()) {
+            showToast('No se ha guardado: este bono ha cambiado mientras tenías la ficha abierta.', 'error');
+            return;
+        }
 
         const bonoData = { ...updates, bono: code };
         const cleanBonoData = cleanUndefined(bonoData);

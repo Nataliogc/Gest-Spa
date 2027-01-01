@@ -15,6 +15,7 @@
 
     // Primer texto que coincide: qué significa y qué hacer
     const HELP = [
+        [/bono ha cambiado mientras/i, 'Se ha reservado o anulado una cita de este bono. Cierra la ficha, vuelve a abrirla y repite el cambio.'],
         [/este bono es para .* estás reservando para/i, 'Comprueba con el cliente cuántos vienen. Si solo usa el bono, pon las personas que pagó. Para los demás, haz otra reserva y cóbrala.'],
         [/no se ha podido devolver al bono/i, 'Abre la ficha del bono, busca la cita del restaurante en el historial y pulsa «Anular». Si no te deja, avisa a la persona responsable.'],
         [/reservada la comida/i, 'Abre MesaChef y busca al cliente. Si no tiene la comida reservada, pregúntale qué día y a qué hora quiere comer y apúntala. Si MesaChef no abre, llama al restaurante.'],
