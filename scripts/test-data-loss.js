@@ -232,7 +232,8 @@ const test = async (name, fn) => {
         const a = await meal({});
         assert.equal(a.length, 1);
         assert.match(a[0], /Falta reservar la comida: Ana, 13\/01\/2099, 2 personas/);
-        assert.equal((await meal(conBono, { voucher: sabores(0) })).length, 1);
+        assert.match((await meal(conBono, { voucher: sabores(0) }))[0], /Falta reservar la comida del bono B1: Ana/);
+        assert.match((await meal(conBono, { voucher: { producto: 'SPA Y SABORES(2)' } }))[0], /Falta apuntar en MesaChef la comida del bono B1: Ana/);
         assert.equal((await meal({}, { mesas: [{ porNombre: true, estado: 'anulada', fecha: '2099-01-13' }] })).length, 1);
         assert.equal((await meal(conBono, { voucher: sabores(0), mesas: [{ campoBono: 'B1', estado: 'confirmada', fecha: '2020-01-01' }] })).length, 1);
     });

@@ -2676,6 +2676,7 @@ window.remindMissingMeal = async function (id, payload) {
         const withMeal = /sabores/i.test(service);
         const withVoucher = payload.origen === 'bono' && payload.bono;
         if (!withMeal && !(withVoucher && /circuito/i.test(service))) return;
+        let missing = 'Falta reservar la comida';
 
         if (withVoucher) {
             const snap = await db.collection('spa_vouchers').doc(String(payload.bono).trim()).get();
@@ -2683,6 +2684,8 @@ window.remindMissingMeal = async function (id, payload) {
             if (!withMeal && !/sabores/i.test(voucher?.producto || '')) return;
             const meals = (voucher?.items_desglosados || []).filter(i => /restaurante|men[uú]/i.test(`${i.name} ${i.space}`));
             if (meals.length && meals.every(i => (parseInt(i.used) || 0) >= (parseInt(i.sessions) || 1))) return; // comida ya gastada
+            // Con el menú aparte se reserva desde la ficha del bono; si va todo en un servicio, se apunta en MesaChef
+            missing = meals.length ? `Falta reservar la comida del bono ${payload.bono}` : `Falta apuntar en MesaChef la comida del bono ${payload.bono}`;
         }
 
         const person = { fecha: payload.fecha, nombre: payload.nombre || payload.cliente, telefono: payload.tel || payload.telefono };
@@ -2707,7 +2710,7 @@ window.remindMissingMeal = async function (id, payload) {
         const who = mesachefDetail(person.nombre, payload.fecha, '', payload.pax);
         warnMesachef(result.incomplete
             ? `La reserva del spa está guardada, pero MesaChef no responde. Comprueba si tiene reservada la comida: ${who}.`
-            : `La reserva del spa está guardada. Falta reservar la comida: ${who}.`);
+            : `La reserva del spa está guardada. ${missing}: ${who}.`);
     } catch (err) {
         console.warn('[MESACHEF] No se ha podido comprobar la comida:', err);
     }
